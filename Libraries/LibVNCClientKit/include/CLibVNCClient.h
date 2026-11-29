@@ -7,8 +7,8 @@
 //
 //   import CLibVNCClient
 //
-// The actual headers are installed by the LibVNC build into
-// vendor/libvnc/dist/include/rfb/
+// The headers it includes travel beside it, in include/rfb/ of the
+// release archive.
 // ─────────────────────────────────────────────────────────────
 
 #ifndef CLIBVNCCLIENT_H

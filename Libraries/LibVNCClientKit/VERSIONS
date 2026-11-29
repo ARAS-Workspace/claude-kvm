@@ -1,0 +1,4 @@
+libvncclient 0.9.15+ClaudeKVM.Patch.2
+LibVNCServer 0.9.15
+OpenSSL 3.5.9 (sha256 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a)
+macOS 15.0 arm64

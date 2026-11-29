@@ -1,0 +1,9 @@
+Release:          https://github.com/ARAS-Workspace/libvncserver/releases/tag/mac-v0.9.15%2BClaudeKVM.Patch.2
+Branch:           main
+CI Workflow:      https://github.com/ARAS-Workspace/libvncserver/actions/runs/46303373340
+Archive:          libvncclient-apple_0.9.15+ClaudeKVM.Patch.2_macos_arm64.tar.gz
+                  sha256 2c3aee0c080f358f265b1e478e7948d34a10e6b7ad99c716a210729a5151d49b
+COPYING:          COPYING of LibVNCServer 0.9.15 (tag LibVNCServer-0.9.15 of LibVNC/libvncserver), as in the release archive
+AUTHORS:          AUTHORS of LibVNCServer 0.9.15 (the same tag), as in the release archive
+LICENSE-OPENSSL:  LICENSE.txt of OpenSSL 3.5.9 (tag openssl-3.5.9 of openssl/openssl), as in the release archive
+AUTHORS-OPENSSL:  AUTHORS.md of OpenSSL 3.5.9 (the same tag), as in the release archive

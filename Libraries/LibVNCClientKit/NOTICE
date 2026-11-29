@@ -1,0 +1,25 @@
+LibVNCClientKit — the libraries and their licences
+
+The static libraries in this directory are linked into claude-kvm-daemon.
+
+libvncclient.a
+
+    Project     LibVNCServer / LibVNCClient
+    Upstream    https://github.com/LibVNC/libvncserver
+    Built from  https://github.com/ARAS-Workspace/libvncserver, the fork whose
+                DISTRIBUTION.md lists the changes it carries
+    Licence     COPYING, in this directory: LibVNCServer's own file
+    Authors     AUTHORS, in this directory: LibVNCServer's own file
+
+libssl.a, libcrypto.a
+
+    Project     OpenSSL
+    Upstream    https://www.openssl.org, https://github.com/openssl/openssl
+    Built from  the unmodified release archive VERSIONS names
+    Licence     LICENSE-OPENSSL, in this directory: OpenSSL's LICENSE.txt
+    Authors     AUTHORS-OPENSSL, in this directory: OpenSSL's AUTHORS.md
+
+The four files are reproduced unchanged from the source distributions of the
+two projects, as SOURCE records. They are kept here because the libraries
+are a binary distribution of the code they cover, and the daemon is
+distributed with them.

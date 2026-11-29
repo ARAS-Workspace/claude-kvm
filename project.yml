@@ -25,17 +25,20 @@ targets:
         SWIFT_VERSION: "5.9"
         MACOSX_DEPLOYMENT_TARGET: "15.0"
         OTHER_SWIFT_FLAGS: "-parse-as-library"
-        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/vendor/libvnc/prebuilt"
+        # LibVNCClient and the OpenSSL it was compiled against come from
+        # Libraries/LibVNCClientKit, a release of the fork its SOURCE names.
+        # Nothing is taken from Homebrew: the search paths below hold the
+        # only libssl and libcrypto the linker can find.
+        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Libraries/LibVNCClientKit"
         LIBRARY_SEARCH_PATHS:
-          - "$(SRCROOT)/vendor/libvnc/prebuilt"
-        HEADER_SEARCH_PATHS: "$(SRCROOT)/vendor/libvnc/prebuilt/include"
+          - "$(SRCROOT)/Libraries/LibVNCClientKit"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Libraries/LibVNCClientKit/include"
         OTHER_LDFLAGS:
           - "-lvncclient"
+          - "-lssl"
+          - "-lcrypto"
           - "-lz"
           - "-lpthread"
-          - "/opt/homebrew/opt/openssl@3/lib/libssl.a"
-          - "/opt/homebrew/opt/openssl@3/lib/libcrypto.a"
-          - "-Wl,-w"
       configs:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: -O
