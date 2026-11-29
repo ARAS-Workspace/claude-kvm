@@ -1,0 +1,98 @@
+THIRD PARTY LICENSES
+================================================================================
+
+claude-kvm-daemon
+Copyright (c) 2026 Rıza Emre ARAS <r.emrearas@proton.me>
+Licensed under GPL-3.0-or-later - see LICENSE file for details
+
+This document lists third-party material in this branch and its licences.
+A release of the daemon carries this file, LICENSE and the files named below
+beside the binary, in licenses/.
+
+The daemon links LibVNCClient and OpenSSL statically. Their licence and
+authors files are kept in Libraries/LibVNCClientKit as each project ships
+them, byte for byte. The source of the daemon is this repository, branch
+daemon-tool, at the daemon-v tag of a release.
+
+================================================================================
+LIBVNCCLIENT
+================================================================================
+
+The VNC client: the RFB protocol, its encodings and its authentication schemes.
+Linked statically as Libraries/LibVNCClientKit/libvncclient.a.
+
+| Component    | Version                  | License                     | SPDX             |
+|--------------|--------------------------|-----------------------------|------------------|
+| LibVNCClient | 0.9.15+ClaudeKVM.Patch.2 | GNU GPL version 2 or later  | GPL-2.0-or-later |
+
+Copyright: the LibVNCServer authors (AUTHORS of the source and the notices of
+its files). https://github.com/LibVNC/libvncserver
+
+The library is a modified build. The fork it comes from adds its build and
+release scripts and the Swift module map in a directory of its own
+(claude-kvm/), and changes one of LibVNCServer's own files, which says so with
+the date. The change:
+- 2026-11-29: with OpenSSL 3, the providers the DES routines need are loaded
+  once and kept; unloading them left the process without the default provider
+  (src/common/crypto_openssl.c).
+
+Source:
+- Repository:  https://github.com/ARAS-Workspace/libvncserver (branch main)
+- Release:     https://github.com/ARAS-Workspace/libvncserver/releases/tag/mac-v0.9.15%2BClaudeKVM.Patch.2
+- Upstream:    https://github.com/LibVNC/libvncserver, release 0.9.15
+
+Its own files, byte for byte as LibVNCServer 0.9.15 ships them:
+- COPYING (the GNU GPL):  Libraries/LibVNCClientKit/COPYING, in a release as
+  licenses/LibVNCClientKit/COPYING.
+- AUTHORS:                Libraries/LibVNCClientKit/AUTHORS, in a release as
+  licenses/LibVNCClientKit/AUTHORS.
+
+================================================================================
+OPENSSL
+================================================================================
+
+The crypto and TLS backend of LibVNCClient: DES for classic VNC authentication,
+Diffie-Hellman and AES for Apple Remote Desktop authentication. Linked
+statically as Libraries/LibVNCClientKit/libssl.a and libcrypto.a.
+
+| Component | Version | License            | SPDX       |
+|-----------|---------|--------------------|------------|
+| OpenSSL   | 3.5.9   | Apache License 2.0 | Apache-2.0 |
+
+Copyright (c) 1998-2026 The OpenSSL Project Authors
+Copyright (c) 1995-1998 Eric A. Young, Tim J. Hudson
+https://www.openssl.org
+
+The libraries are built from the unmodified release archive, pinned by SHA-256
+in the fork's build script and recorded in Libraries/LibVNCClientKit/VERSIONS.
+
+Its own files, byte for byte as OpenSSL 3.5.9 ships them:
+- LICENSE.txt:  Libraries/LibVNCClientKit/LICENSE-OPENSSL, in a release as
+  licenses/LibVNCClientKit/LICENSE-OPENSSL.
+- AUTHORS.md:   Libraries/LibVNCClientKit/AUTHORS-OPENSSL, in a release as
+  licenses/LibVNCClientKit/AUTHORS-OPENSSL.
+
+================================================================================
+SWIFT ARGUMENT PARSER
+================================================================================
+
+The command line of the daemon. A Swift package, compiled into the binary.
+
+| Component             | Version                   | License                    | SPDX                                |
+|-----------------------|---------------------------|----------------------------|-------------------------------------|
+| swift-argument-parser | 1.x, resolved at build    | Apache License 2.0 with    | Apache-2.0 WITH Swift-exception     |
+|                       | time (project.yml: from   | Runtime Library Exception  |                                     |
+|                       | 1.3.0)                    |                            |                                     |
+
+Copyright (c) Apple Inc. and the Swift project authors
+https://github.com/apple/swift-argument-parser
+
+Its licence text: https://github.com/apple/swift-argument-parser/blob/main/LICENSE.txt
+
+================================================================================
+SYSTEM LIBRARIES
+================================================================================
+
+zlib, the Swift runtime and Apple's frameworks (Foundation, AppKit,
+CoreGraphics, Vision) are part of macOS. The daemon links them dynamically
+and distributes none of them.

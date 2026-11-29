@@ -15,7 +15,7 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
             ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝
 
             Copyright (c) 2026 Riza Emre ARAS <r.emrearas@proton.me>
-            Released under the MIT License - see LICENSE for details.
+            Licensed under GPL-3.0-or-later - see LICENSE file for details.
 
             Long-running VNC client daemon for AI-driven desktop control.
             Communicates via PC (Procedure Call) over stdin/stdout NDJSON.
