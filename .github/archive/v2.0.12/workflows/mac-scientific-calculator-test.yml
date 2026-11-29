@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
-# Claude KVM — Mac Drag & Drop Test (Scaleway Apple Silicon)
+# Claude KVM — Mac Scientific Calculator Test (Scaleway Apple Silicon)
 #
 # Manual trigger — pre-provisioned Scaleway Mac mini M1.
 # Test code lives on test/e2e/mac branch.
 
-name: Mac Drag & Drop Test
+name: Mac Scientific Calculator Test
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ on:
 # ─────────────────────────────────────────────────────────────
 
 jobs:
-  drag-drop-test:
+  scientific-calculator-test:
     runs-on: macos-26
     timeout-minutes: 30
 
@@ -59,7 +59,6 @@ jobs:
             -i /tmp/mac_key \
             "${MAC_VNC_USERNAME}@${MAC_HOST}"
 
-          ssh -S /tmp/mac_ssh placeholder "nohup caffeinate -d -i -s >/dev/null 2>&1 &"
           echo "SSH ready"
 
       # ── Screen Recording ───────────────────────────────────
@@ -83,9 +82,9 @@ jobs:
         run: npm ci
 
       - name: Install daemon
-        run: brew install ARAS-Workspace/tap/claude-kvm-daemon
+        run: brew install ARAS-Workspace/tap/claude-kvm-daemon@1.0.2
 
-      - name: Run drag & drop test
+      - name: Run scientific calculator test
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -93,7 +92,7 @@ jobs:
           VNC_PORT: ${{ secrets.MAC_VNC_PORT }}
           VNC_USERNAME: ${{ secrets.MAC_VNC_USERNAME }}
           VNC_PASSWORD: ${{ secrets.MAC_VNC_PASSWORD }}
-          CLAUDE_KVM_DAEMON_PATH: claude-kvm-daemon
+          CLAUDE_KVM_DAEMON_PATH: /opt/homebrew/opt/claude-kvm-daemon@1.0.2/bin/claude-kvm-daemon
           SCREENSHOTS_DIR: ./test-screenshots
           EXECUTOR_MODEL: ${{ inputs.executor_model }}
           OBSERVER_MODEL: ${{ inputs.observer_model }}
@@ -101,7 +100,7 @@ jobs:
         run: |
           echo "::add-mask::$VNC_HOST"
           mkdir -p test-screenshots
-          node test/test.js prompts/test_drag_drop.md
+          node test/test.js prompts/test_scientific_calculator.md
 
       # ── Cleanup (always) ───────────────────────────────────
 
@@ -118,6 +117,7 @@ jobs:
         if: always()
         run: |
           ssh -S /tmp/mac_ssh placeholder "
+            osascript -e 'quit app \"Calculator\"' 2>/dev/null
             osascript -e 'tell app \"Finder\" to close every window' 2>/dev/null
             osascript -e 'tell app \"System Events\" to key code 36' 2>/dev/null
           " || true
@@ -132,6 +132,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: test-artifacts-drag-drop
+          name: test-artifacts-scientific-calculator
           path: test-screenshots/
           if-no-files-found: ignore

@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
-# Claude KVM — Mac Chess Test (Scaleway Apple Silicon)
+# Claude KVM — Mac Safari Browsing Test (Scaleway Apple Silicon)
 #
 # Manual trigger — pre-provisioned Scaleway Mac mini M1.
-# VNC via SSH tunnel to avoid brute-force auth degradation (#8).
 # Test code lives on test/e2e/mac branch.
 
-name: Mac Chess Test
+name: Mac Safari Browsing Test
 
 on:
   workflow_dispatch:
@@ -23,7 +22,7 @@ on:
 # ─────────────────────────────────────────────────────────────
 
 jobs:
-  chess-test:
+  safari-browsing-test:
     runs-on: macos-26
     timeout-minutes: 30
 
@@ -38,7 +37,7 @@ jobs:
 
       # ── SSH Setup ──────────────────────────────────────────
 
-      - name: Setup SSH + VNC tunnel
+      - name: Setup SSH
         env:
           MAC_SSH_PRIVATE_KEY: ${{ secrets.MAC_SSH_PRIVATE_KEY }}
           MAC_HOST: ${{ secrets.MAC_HOST }}
@@ -50,9 +49,7 @@ jobs:
           printf '%s\n' "$MAC_SSH_PRIVATE_KEY" > /tmp/mac_key
           chmod 600 /tmp/mac_key
 
-          # SSH control socket + VNC tunnel (5901 → localhost:5900)
           ssh -fN \
-            -L 5901:localhost:5900 \
             -o StrictHostKeyChecking=no \
             -o UserKnownHostsFile=/dev/null \
             -o LogLevel=ERROR \
@@ -62,8 +59,7 @@ jobs:
             -i /tmp/mac_key \
             "${MAC_VNC_USERNAME}@${MAC_HOST}"
 
-          ssh -S /tmp/mac_ssh placeholder "nohup caffeinate -d -i -s >/dev/null 2>&1 &"
-          echo "SSH + VNC tunnel ready (localhost:5901)"
+          echo "SSH ready"
 
       # ── Screen Recording ───────────────────────────────────
 
@@ -86,24 +82,25 @@ jobs:
         run: npm ci
 
       - name: Install daemon
-        run: brew install ARAS-Workspace/tap/claude-kvm-daemon
+        run: brew install ARAS-Workspace/tap/claude-kvm-daemon@1.0.2
 
-      - name: Run chess test (via tunnel)
+      - name: Run safari browsing test
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          VNC_HOST: localhost
-          VNC_PORT: '5901'
+          VNC_HOST: ${{ secrets.MAC_HOST }}
+          VNC_PORT: ${{ secrets.MAC_VNC_PORT }}
           VNC_USERNAME: ${{ secrets.MAC_VNC_USERNAME }}
           VNC_PASSWORD: ${{ secrets.MAC_VNC_PASSWORD }}
-          CLAUDE_KVM_DAEMON_PATH: claude-kvm-daemon
+          CLAUDE_KVM_DAEMON_PATH: /opt/homebrew/opt/claude-kvm-daemon@1.0.2/bin/claude-kvm-daemon
           SCREENSHOTS_DIR: ./test-screenshots
           EXECUTOR_MODEL: ${{ inputs.executor_model }}
           OBSERVER_MODEL: ${{ inputs.observer_model }}
           EXECUTOR_MAX_TURNS: ${{ inputs.max_turns }}
         run: |
+          echo "::add-mask::$VNC_HOST"
           mkdir -p test-screenshots
-          node test/test.js prompts/test_mac_simple_chess.md
+          node test/test.js prompts/test_safari_browsing.md
 
       # ── Cleanup (always) ───────────────────────────────────
 
@@ -120,7 +117,9 @@ jobs:
         if: always()
         run: |
           ssh -S /tmp/mac_ssh placeholder "
-            osascript -e 'tell app \"Chess\" to quit' 2>/dev/null
+            osascript -e 'quit app \"Safari\"' 2>/dev/null
+            osascript -e 'tell app \"Finder\" to close every window' 2>/dev/null
+            osascript -e 'tell app \"System Events\" to key code 36' 2>/dev/null
           " || true
 
       - name: Close SSH
@@ -133,6 +132,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: test-artifacts-chess
+          name: test-artifacts-safari-browsing
           path: test-screenshots/
           if-no-files-found: ignore
