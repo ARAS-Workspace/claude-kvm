@@ -1,7 +1,7 @@
 # CI/CD
 
 > [!NOTE]
-> **Archived with Claude KVM v2.0.12.** These workflows no longer run. They were moved out of `.github/workflows` into [`workflows/`](workflows) beside this file, and are kept as the record of how the first generation was tested and published. The `readme-formatter` used by the publish workflow is in [`scripts/readme-formatter`](scripts/readme-formatter). The persisted artifacts of the test runs remain on the [`press-kit`](https://github.com/ARAS-Workspace/claude-kvm/tree/press-kit/artifacts) branch.
+> **Archived with Claude KVM v2.0.12.** These workflows no longer run. They were moved out of `.github/workflows` into [`workflows/`](workflows) beside this file, and are kept as the record of how the first generation was tested and published. The `readme-formatter` used by the publish workflow is in [`scripts/readme-formatter`](scripts/readme-formatter). The macOS test prompts and harness they checked out are kept at the [`archived/test-e2e-mac`](https://github.com/ARAS-Workspace/claude-kvm/tree/archived/test-e2e-mac/test) tag. The persisted artifacts of the test runs remain on the [`press-kit`](https://github.com/ARAS-Workspace/claude-kvm/tree/press-kit/artifacts) branch.
 
 ## Integration Tests
 
