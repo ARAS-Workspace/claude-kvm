@@ -2,7 +2,7 @@
 # Claude KVM — Mac Phantom-WG Install Test (Scaleway Apple Silicon)
 #
 # Manual trigger — pre-provisioned Scaleway Mac mini M1.
-# Test code lives at the archived/test-e2e-mac tag (formerly the test/e2e/mac branch).
+# Test code lives on the archive/test-e2e-mac branch (formerly test/e2e/mac).
 # 4-phase installation: Download → Install → Launch → Verify
 # VNC via SSH tunnel to avoid brute-force auth degradation.
 
@@ -36,7 +36,7 @@ jobs:
       - name: Checkout test branch
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          ref: archived/test-e2e-mac
+          ref: archive/test-e2e-mac
 
       # ── Common Setup ─────────────────────────────────────────
 
