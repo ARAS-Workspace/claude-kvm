@@ -1,5 +1,8 @@
 # Integration Test (macOS)
 
+> [!IMPORTANT]
+> **Archive.** This branch is the former `test/e2e/mac`: the macOS test harness and scenario prompts of the first generation of Claude KVM, archived on [`archive/v2.0.12`](https://github.com/ARAS-Workspace/claude-kvm/tree/archive/v2.0.12). It takes no further changes; the workflows that checked it out no longer run and are kept in that branch's [`ci-cd.md`](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/.github/archive/v2.0.12/ci-cd.md). The scenario prompts are in [`prompts/`](prompts).
+
 End-to-end desktop automation testing over VNC on a Scaleway Mac mini M1.
 
 ## Flow
@@ -24,9 +27,9 @@ sequenceDiagram
 
 ### System Prompts
 
-- [Executor (Claude)](https://github.com/ARAS-Workspace/claude-kvm/blob/test/e2e/mac/test/agents/executor/system_prompt.md)
-- [Observer (Qwen-VL)](https://github.com/ARAS-Workspace/claude-kvm/blob/test/e2e/mac/test/agents/observer/system_prompt.md)
-- [Test Prompt](https://github.com/ARAS-Workspace/claude-kvm/blob/test/e2e/mac/test/test_prompt.md)
+- [Executor (Claude)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/test-e2e-mac/test/agents/executor/system_prompt.md)
+- [Observer (Qwen-VL)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/test-e2e-mac/test/agents/observer/system_prompt.md)
+- [Test Prompt](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/test-e2e-mac/test/test_prompt.md)
 
 ## Live Runs
 

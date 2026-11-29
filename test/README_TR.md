@@ -1,5 +1,8 @@
 # Entegrasyon Testi (macOS)
 
+> [!IMPORTANT]
+> **Arşiv.** Bu branch eski `test/e2e/mac`'tir: Claude KVM'in [`archive/v2.0.12`](https://github.com/ARAS-Workspace/claude-kvm/tree/archive/v2.0.12) üzerinde arşivlenen ilk neslinin macOS test düzeneği ve senaryo istemleri. Yeni değişiklik almaz; onu çeken iş akışları artık çalışmaz ve o branch'in [`ci-cd.md`](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/.github/archive/v2.0.12/ci-cd.md) dosyasında saklanır. Senaryo istemleri [`prompts/`](prompts) altındadır.
+
 Scaleway Mac mini M1 üzerinde VNC ile uçtan uca masaüstü otomasyon testi.
 
 ## Akış
@@ -24,9 +27,9 @@ sequenceDiagram
 
 ### Sistem Komutları
 
-- [Yürütücü (Claude)](https://github.com/ARAS-Workspace/claude-kvm/blob/test/e2e/mac/test/agents/executor/system_prompt.md)
-- [Gözlemci (Qwen-VL)](https://github.com/ARAS-Workspace/claude-kvm/blob/test/e2e/mac/test/agents/observer/system_prompt.md)
-- [Test Komutu](https://github.com/ARAS-Workspace/claude-kvm/blob/test/e2e/mac/test/test_prompt.md)
+- [Yürütücü (Claude)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/test-e2e-mac/test/agents/executor/system_prompt.md)
+- [Gözlemci (Qwen-VL)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/test-e2e-mac/test/agents/observer/system_prompt.md)
+- [Test Komutu](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/test-e2e-mac/test/test_prompt.md)
 
 ## Canlı Süreçler
 
