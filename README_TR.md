@@ -12,10 +12,13 @@
   <a href="https://www.claude-kvm.ai">claude-kvm.ai</a>
 </p>
 
+> [!IMPORTANT]
+> **Arşiv — Claude KVM v2.0.12.** Bu branch, ilk neslin son sürümünü yayınlandığı haliyle saklar: npm paketi `claude-kvm@2.0.12` ve `claude-kvm-daemon` 1.0.2. Aşağıdaki sabitlenmiş komutlarla kurulabilir durumda kalır ve yeni değişiklik almaz. Güncel geliştirme [`main`](https://github.com/ARAS-Workspace/claude-kvm/tree/main) üzerindedir.
+
 Claude KVM, VNC protokolü üzerinden uzak masaüstü ortamlarını kontrol eden bir MCP aracıdır. İnce bir JS proxy katmanı (MCP server) ve MacOS sisteminizde çalışan platformunuza native bir Swift VNC daemon'dan oluşur.
 
-[![Claude KVM Demo](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/linux/demo-run-22261661594.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/README_TR.md)
-[![Claude KVM Demo Mac](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/mac/demo-mac-run-22261487249.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/test/e2e/mac/test/README_TR.md)
+[![Claude KVM Demo](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/linux/demo-run-22261661594.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/README_TR.md)
+[![Claude KVM Demo Mac](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/mac/demo-mac-run-22261487249.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/README_TR.md)
 
 > [!TIP]
 > **[Phantom-WG](https://www.phantom.tc) sizin için iyi bir alternatif olabilir.** VNC sunucunuzu kendi ağınızda dışarıya karşı izole ederken ekstra kazandığınız gizlilik özellikleriyle self-hosted VPN performansının tadını çıkarın.
@@ -36,7 +39,7 @@ Claude KVM, VNC protokolü üzerinden uzak masaüstü ortamlarını kontrol eden
 > Testler GitHub Actions üzerinde CI ortamında şeffaf biçimde yürütülmektedir — her adım aşama aşama görülebilir. Her testin sonunda, entegrasyon başarılı ya da başarısız olsun, ajanın oturum boyunca attığı her adımın ekran görüntüleri ve oturumun tamamını yansıtan `.mp4` video kaydı yer almaktadır. Bu kayıtları ve görüntüleri inceleyerek ajanın sistem komutundaki görevi hangi aşamalardan geçerek ne kadar sürede tamamladığını gözlemleyebilir, MCP sunucusunu kendi ortamınızda kullanırken buradaki örneklerden faydalanarak sistem komutunuzu veya talimatlarınızı şekillendirebilirsiniz.
 
 > [!WARNING]
-> Bu çalıştırmalara ait artifact'ların süresi GitHub'ın artifact saklama politikası nedeniyle dolmuş olabilir. Kalıcı kopyalar [Persist Artifacts](https://github.com/ARAS-Workspace/claude-kvm/actions/workflows/persist-artifacts.yml) workflow'u aracılığıyla hazırlanmıştır ve run ID ile press-kit branch'indeki [`artifacts/`](https://github.com/ARAS-Workspace/claude-kvm/tree/press-kit/artifacts) dizininden her zaman erişilebilir.
+> Bu çalıştırmalara ait artifact'ların süresi GitHub'ın artifact saklama politikası nedeniyle dolmuş olabilir. Kalıcı kopyalar [Persist Artifacts](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/.github/archive/v2.0.12/workflows/persist-artifacts.yml) workflow'u aracılığıyla hazırlanmıştır ve run ID ile press-kit branch'indeki [`artifacts/`](https://github.com/ARAS-Workspace/claude-kvm/tree/press-kit/artifacts) dizininden her zaman erişilebilir.
 
 ## Mimari
 
@@ -153,13 +156,13 @@ screenshot       →  tam ekran yakalama              ~200ms  (tam görüntü)
 
 ```bash
 brew tap ARAS-Workspace/tap
-brew install claude-kvm-daemon
+brew install claude-kvm-daemon@1.0.2
 ```
 
 > [!NOTE]
 > `claude-kvm-daemon`, CI (GitHub Actions) üzerinde derlenir ve code-sign edilir. Derleme çıktısı iki formatta paketlenir: Homebrew dağıtımı için `.tar.gz` arşivi ve notarizasyon için `.dmg` disk imajı. DMG paketi aynı akış içerisinde Apple sunucularına gönderilir ve notarize edilir — süreç CI loglarından takip edilebilir. Notarize edilmiş DMG, CI Artifacts üzerinde yer alır; arşivlenen `.tar.gz` ise repo üzerinde release olarak da yayınlanır. Homebrew kurulumu bu release'i takip eder.
 >
-> - [Release](https://github.com/ARAS-Workspace/claude-kvm/releases/tag/daemon-v1.0.2) · [Kaynak Kod](https://github.com/ARAS-Workspace/claude-kvm/tree/daemon-tool)
+> - [Release](https://github.com/ARAS-Workspace/claude-kvm/releases/tag/daemon-v1.0.2) · [Kaynak Kod](https://github.com/ARAS-Workspace/claude-kvm/tree/daemon-v1.0.2)
 > - [LibVNC Build](https://github.com/ARAS-Workspace/claude-kvm/actions/runs/22122975416) · [LibVNC Branch](https://github.com/ARAS-Workspace/claude-kvm/tree/libvnc-build)
 > - [Homebrew Tap](https://github.com/ARAS-Workspace/homebrew-tap)
 
@@ -172,13 +175,13 @@ Proje dizinine `.mcp.json` dosyası oluşturun:
   "mcpServers": {
     "claude-kvm": {
       "command": "npx",
-      "args": ["-y", "claude-kvm"],
+      "args": ["-y", "claude-kvm@2.0.12"],
       "env": {
         "VNC_HOST": "192.168.1.100",
         "VNC_PORT": "5900",
         "VNC_USERNAME": "user",
         "VNC_PASSWORD": "pass",
-        "CLAUDE_KVM_DAEMON_PATH": "/opt/homebrew/bin/claude-kvm-daemon",
+        "CLAUDE_KVM_DAEMON_PATH": "/opt/homebrew/opt/claude-kvm-daemon@1.0.2/bin/claude-kvm-daemon",
         "CLAUDE_KVM_DAEMON_PARAMETERS": "-v"
       }
     }

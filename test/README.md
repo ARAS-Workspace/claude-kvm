@@ -27,9 +27,9 @@ sequenceDiagram
 
 ### System Prompts
 
-- [Executor (Claude)](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/agents/executor/system_prompt.md)
-- [Observer (Qwen-VL)](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/agents/observer/system_prompt.md)
-- [Test Prompt](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/test_prompt.md)
+- [Executor (Claude)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/agents/executor/system_prompt.md)
+- [Observer (Qwen-VL)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/agents/observer/system_prompt.md)
+- [Test Prompt](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/test_prompt.md)
 
 ## Live Runs
 

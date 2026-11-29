@@ -27,9 +27,9 @@ sequenceDiagram
 
 ### Sistem Komutları
 
-- [Yürütücü (Claude)](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/agents/executor/system_prompt.md)
-- [Gözlemci (Qwen-VL)](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/agents/observer/system_prompt.md)
-- [Test Komutu](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/test_prompt.md)
+- [Yürütücü (Claude)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/agents/executor/system_prompt.md)
+- [Gözlemci (Qwen-VL)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/agents/observer/system_prompt.md)
+- [Test Komutu](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/test_prompt.md)
 
 ## Canlı Süreçler
 

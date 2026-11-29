@@ -12,10 +12,13 @@
   <a href="https://www.claude-kvm.ai">claude-kvm.ai</a>
 </p>
 
+> [!IMPORTANT]
+> **Archive — Claude KVM v2.0.12.** This branch keeps the last release of the first generation as it shipped: the npm package `claude-kvm@2.0.12` and `claude-kvm-daemon` 1.0.2. It stays installable with the pinned commands below and takes no further changes. Current development is on [`main`](https://github.com/ARAS-Workspace/claude-kvm/tree/main).
+
 Claude KVM is an MCP tool that controls remote desktop environments over VNC. It consists of a thin JS proxy layer (MCP server) and a platform-native Swift VNC daemon running on your macOS system.
 
-[![Claude KVM Demo](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/linux/demo-run-22261661594.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/README.md)
-[![Claude KVM Demo Mac](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/mac/demo-mac-run-22261487249.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/test/e2e/mac/test/README.md)
+[![Claude KVM Demo](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/linux/demo-run-22261661594.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/README.md)
+[![Claude KVM Demo Mac](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/mac/demo-mac-run-22261487249.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/README.md)
 
 > [!TIP]
 > **[Phantom-WG](https://www.phantom.tc) could be a great alternative for you.** Isolate your VNC server within your own network while enjoying self-hosted VPN performance with the extra privacy features you gain along the way.
@@ -36,7 +39,7 @@ Claude KVM is an MCP tool that controls remote desktop environments over VNC. It
 > Tests are conducted transparently on GitHub Actions — each step is visible in the CI environment. At the end of every test, whether the integration passes or fails, you'll find screenshots of each step the agent took during the session, along with an `.mp4` video recording that captures the entire session. By reviewing these recordings and screenshots, you can observe how the agent progressed through each stage, how long the task took, and what decisions were made based on the system prompt. You can use these examples as a reference when crafting your own system prompts or instructions for the MCP server in your own environment.
 
 > [!WARNING]
-> Artifacts attached to these runs may have expired due to GitHub's artifact retention policy. Persistent copies are prepared via the [Persist Artifacts](https://github.com/ARAS-Workspace/claude-kvm/actions/workflows/persist-artifacts.yml) workflow and can always be accessed by run ID from the [`artifacts/`](https://github.com/ARAS-Workspace/claude-kvm/tree/press-kit/artifacts) directory on the press-kit branch.
+> Artifacts attached to these runs may have expired due to GitHub's artifact retention policy. Persistent copies are prepared via the [Persist Artifacts](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/.github/archive/v2.0.12/workflows/persist-artifacts.yml) workflow and can always be accessed by run ID from the [`artifacts/`](https://github.com/ARAS-Workspace/claude-kvm/tree/press-kit/artifacts) directory on the press-kit branch.
 
 ## Architecture
 
@@ -153,13 +156,13 @@ screenshot       →  full screen capture             ~200ms  (full image)
 
 ```bash
 brew tap ARAS-Workspace/tap
-brew install claude-kvm-daemon
+brew install claude-kvm-daemon@1.0.2
 ```
 
 > [!NOTE]
 > `claude-kvm-daemon` is compiled and code-signed via CI (GitHub Actions). The build output is packaged in two formats: a `.tar.gz` archive for Homebrew distribution and a `.dmg` disk image for notarization. The DMG is submitted to Apple servers for notarization within the same workflow — the process can be tracked from CI logs. The notarized DMG is available as a CI Artifact; the archived `.tar.gz` is also published as a release on the repository. Homebrew installation tracks this release.
 >
-> - [Release](https://github.com/ARAS-Workspace/claude-kvm/releases/tag/daemon-v1.0.2) · [Source Code](https://github.com/ARAS-Workspace/claude-kvm/tree/daemon-tool)
+> - [Release](https://github.com/ARAS-Workspace/claude-kvm/releases/tag/daemon-v1.0.2) · [Source Code](https://github.com/ARAS-Workspace/claude-kvm/tree/daemon-v1.0.2)
 > - [LibVNC Build](https://github.com/ARAS-Workspace/claude-kvm/actions/runs/22122975416) · [LibVNC Branch](https://github.com/ARAS-Workspace/claude-kvm/tree/libvnc-build)
 > - [Homebrew Tap](https://github.com/ARAS-Workspace/homebrew-tap)
 
@@ -172,13 +175,13 @@ Create a `.mcp.json` file in your project directory:
   "mcpServers": {
     "claude-kvm": {
       "command": "npx",
-      "args": ["-y", "claude-kvm"],
+      "args": ["-y", "claude-kvm@2.0.12"],
       "env": {
         "VNC_HOST": "192.168.1.100",
         "VNC_PORT": "5900",
         "VNC_USERNAME": "user",
         "VNC_PASSWORD": "pass",
-        "CLAUDE_KVM_DAEMON_PATH": "/opt/homebrew/bin/claude-kvm-daemon",
+        "CLAUDE_KVM_DAEMON_PATH": "/opt/homebrew/opt/claude-kvm-daemon@1.0.2/bin/claude-kvm-daemon",
         "CLAUDE_KVM_DAEMON_PARAMETERS": "-v"
       }
     }
@@ -187,7 +190,7 @@ Create a `.mcp.json` file in your project directory:
 ```
 
 > [!NOTE]
-> The tool is end-to-end tested via CI — Claude executes tasks over VNC while an independent vision model observes and verifies the results. See the [Integration Test](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/README.md) for live workflow runs, system prompts, and demo recordings.
+> The tool is end-to-end tested via CI — Claude executes tasks over VNC while an independent vision model observes and verifies the results. See the [Integration Test](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/v2.0.12/test/README.md) for live workflow runs, system prompts, and demo recordings.
 
 ### Configuration
 
