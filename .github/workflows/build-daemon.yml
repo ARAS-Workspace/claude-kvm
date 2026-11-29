@@ -80,8 +80,16 @@ jobs:
           security find-identity -v -p codesigning "$KEYCHAIN_PATH"
 
       # ── 3. Install tools ────────────────────────────────────
+      # LibVNCClient and its OpenSSL come from Libraries/LibVNCClientKit;
+      # nothing but the project generator is installed.
       - name: Install build dependencies
-        run: brew install xcodegen openssl@3
+        run: brew install xcodegen
+
+      - name: Verify LibVNCClientKit
+        run: |
+          set -euo pipefail
+          cat Libraries/LibVNCClientKit/SOURCE
+          (cd Libraries/LibVNCClientKit && shasum -a 256 -c CHECKSUM.sha256)
 
       # ── 4. Build ────────────────────────────────────────────
       - name: Generate Xcode Project
@@ -113,11 +121,28 @@ jobs:
             | grep -m1 'BUILT_PRODUCTS_DIR' \
             | awk '{print $3}')
 
-          mkdir -p artifact
+          mkdir -p artifact/licenses/LibVNCClientKit
           cp "$BUILD_DIR/claude-kvm-daemon" artifact/
 
+          # The licences travel with the binary: the daemon's own (LICENSE,
+          # the GNU GPL), the list of what it links (THIRD_PARTY_LICENSES),
+          # and the licence and authors files of LibVNCServer and OpenSSL
+          # under the names the kit keeps them.
+          cp LICENSE THIRD_PARTY_LICENSES artifact/licenses/
+          for f in COPYING AUTHORS LICENSE-OPENSSL AUTHORS-OPENSSL NOTICE; do
+            cp "Libraries/LibVNCClientKit/$f" artifact/licenses/LibVNCClientKit/
+          done
+
+          # No library of the build machine may be left in the binary.
+          if otool -L artifact/claude-kvm-daemon | grep -E "/opt/homebrew|/usr/local"; then
+            echo "::error::the binary links a library outside the system"; exit 1
+          fi
+          if strings -a artifact/claude-kvm-daemon | grep -q "/opt/homebrew"; then
+            echo "::error::the binary carries a Homebrew path"; exit 1
+          fi
+
           echo "--- Artifact contents ---"
-          ls -lh artifact/
+          ls -lhR artifact/
           file artifact/claude-kvm-daemon
 
       # ── 6. Codesign ─────────────────────────────────────────
