@@ -1,7 +1,7 @@
 # Entegrasyon Testi (macOS)
 
 > [!NOTE]
-> **Claude KVM v2.0.12 ile arşivlendi.** Bu sayfa ve yanındaki istemler `test/e2e/mac` branch'inden gelir; branch'in tamamı [`archived/test-e2e-mac`](https://github.com/ARAS-Workspace/claude-kvm/tree/archived/test-e2e-mac) etiketinde saklanır. macOS iş akışlarının senaryo istemleri [`prompts/`](prompts) altındadır; test düzeneği (`integration.js`, `lib/`, `agents/`) [`test/`](..) içindekiyle aynıdır.
+> **Claude KVM v2.0.12 ile arşivlendi.** Bu sayfa ve yanındaki istemler `test/e2e/mac` branch'inden gelir; branch'in tamamı [`archive/test-e2e-mac`](https://github.com/ARAS-Workspace/claude-kvm/tree/archive/test-e2e-mac) olarak saklanır. macOS iş akışlarının senaryo istemleri [`prompts/`](prompts) altındadır; test düzeneği (`integration.js`, `lib/`, `agents/`) [`test/`](..) içindekiyle aynıdır.
 
 Scaleway Mac mini M1 üzerinde VNC ile uçtan uca masaüstü otomasyon testi.
 

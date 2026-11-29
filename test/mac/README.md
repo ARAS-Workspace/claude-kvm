@@ -1,7 +1,7 @@
 # Integration Test (macOS)
 
 > [!NOTE]
-> **Archived with Claude KVM v2.0.12.** This page and the prompts beside it come from the `test/e2e/mac` branch, kept whole at the [`archived/test-e2e-mac`](https://github.com/ARAS-Workspace/claude-kvm/tree/archived/test-e2e-mac) tag. The scenario prompts of the macOS workflows are in [`prompts/`](prompts); the harness (`integration.js`, `lib/`, `agents/`) is the one in [`test/`](..), identical on both.
+> **Archived with Claude KVM v2.0.12.** This page and the prompts beside it come from the `test/e2e/mac` branch, kept whole as [`archive/test-e2e-mac`](https://github.com/ARAS-Workspace/claude-kvm/tree/archive/test-e2e-mac). The scenario prompts of the macOS workflows are in [`prompts/`](prompts); the harness (`integration.js`, `lib/`, `agents/`) is the one in [`test/`](..), identical on both.
 
 End-to-end desktop automation testing over VNC on a Scaleway Mac mini M1.
 
