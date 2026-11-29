@@ -1,5 +1,8 @@
 # Daemon Tests
 
+> [!IMPORTANT]
+> **Archive.** This branch is the former `fix/typetext-uppercase`, cut from the daemon of the first generation of Claude KVM (`claude-kvm-daemon` 1.0.x, archived on [`archive/v2.0.12`](https://github.com/ARAS-Workspace/claude-kvm/tree/archive/v2.0.12)). Its two fixes are on `daemon-tool` as [`82e196c`](https://github.com/ARAS-Workspace/claude-kvm/commit/82e196c) (uppercase letters in `key_type`) and [`3c8b6fd`](https://github.com/ARAS-Workspace/claude-kvm/commit/3c8b6fd) (paced framebuffer update requests). What is only here is this test suite and its workflow. The branch takes no further changes and its workflows, moved to [`.github/archive/fix-typetext-uppercase/workflows`](../.github/archive/fix-typetext-uppercase/workflows), no longer run.
+
 Two tiers, both exercising the daemon built from this branch's source.
 
 ## `test/fast` — deterministic input verification
@@ -36,7 +39,7 @@ node integration.js
 
 ## CI
 
-`.github/workflows/integration-test.yml` builds the daemon from source,
-provisions a DigitalOcean droplet (Xvfb + XFCE + x11vnc), tunnels VNC over
-SSH, runs the fast test, then optionally the slow test, and uploads a full
+`.github/archive/fix-typetext-uppercase/workflows/integration-test.yml` built the daemon from source,
+provisioned a DigitalOcean droplet (Xvfb + XFCE + x11vnc), tunnelled VNC over
+SSH, ran the fast test, then optionally the slow test, and uploaded a full
 screen recording as an artifact.
