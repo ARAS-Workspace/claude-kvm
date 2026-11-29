@@ -3,7 +3,7 @@
 #
 # Manual trigger — pre-provisioned Scaleway Mac mini M1.
 # VNC via SSH tunnel to avoid brute-force auth degradation (#8).
-# Test code lives on test/e2e/mac branch.
+# Test code lives at the archived/test-e2e-mac tag (formerly the test/e2e/mac branch).
 
 name: Mac Chess Test
 
@@ -34,7 +34,7 @@ jobs:
       - name: Checkout test branch
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          ref: test/e2e/mac
+          ref: archived/test-e2e-mac
 
       # ── SSH Setup ──────────────────────────────────────────
 
