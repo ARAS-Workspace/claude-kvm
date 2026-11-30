@@ -22,7 +22,8 @@ TR:
  - Kopan bağlantı artan aralıklarla yeniden denenir; yanıt vermeyen
    hedef on üç saniyede fark edilir.
  - service install, servisi launchd ajanı olarak kurar: bir oturum
-   bağlanınca başlar, gerek kalmayınca çıkar.
+   bağlanınca başlar, gerek kalmayınca çıkar. service log günlüğünü
+   gösterir ya da izler.
  - macOS hedefinde paste metni yazar; Apple'ın VNC sunucusu
    yapıştırılan panoyu kabul etmez.
  - Kaldırılanlar: stdin ve stdout üzerinden çalışan ilk nesil kip,
@@ -49,6 +50,7 @@ EN:
    stops answering is noticed in thirteen seconds.
  - service install sets the service up as a launchd agent: it starts
    when a session connects and exits when it is no longer needed.
+   service log shows its log, or follows it.
  - On a macOS target paste types the text; Apple's VNC server does not
    accept a pasted clipboard.
  - Removed: the first generation's mode over stdin and stdout, the

@@ -17,7 +17,7 @@ struct ServiceCommand: ParsableCommand {
             macOS asks whether to allow it, or lists it switched off under
             System Settings > Privacy & Security > Local Network.
             """,
-        subcommands: [Install.self, Uninstall.self, Status.self, Print.self]
+        subcommands: [Install.self, Uninstall.self, Status.self, Log.self, Print.self]
     )
 
     /// Runs launchctl and returns its exit status and what it printed.
@@ -160,7 +160,52 @@ extension ServiceCommand {
                 print("installed; idle, starts when a session connects")
             }
             print("  program  \(agent.programURL.path)")
-            print("  log      \(agent.logURL.path)")
+            print("  log      \(agent.logURL.path)  (service log)")
+        }
+    }
+
+    struct Log: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show the log of the installed service, or follow it.",
+            discussion: """
+                The installed service writes what it does to a file: each
+                connection, failure, retry and refused password, with its date
+                and time. This shows the end of that file; with --follow it
+                stays and shows what is added, until Ctrl-C.
+
+                A password is never written to the log. For every VNC handshake,
+                run the service in a terminal instead: serve --trace.
+                """
+        )
+
+        @Flag(name: [.short, .long], help: "Keep showing what the service writes, until Ctrl-C.")
+        var follow = false
+
+        @Option(name: [.customShort("n"), .long], help: "How many of the last lines to show.")
+        var lines = ServiceLog.defaultLines
+
+        func validate() throws {
+            if lines < 1 { throw ValidationError("--lines must be at least 1.") }
+        }
+
+        func run() throws {
+            let agent = ServiceAgent()
+            let path = agent.logURL.path
+            guard FileManager.default.fileExists(atPath: path) else {
+                let installed = FileManager.default.fileExists(atPath: agent.plistURL.path)
+                let reason = installed
+                    ? "The service has written no log yet; it starts when a session connects."
+                    : "The service is not installed, and has left no log."
+                FileHandle.standardError.write(Data("\(reason)\n  \(path)\n".utf8))
+                throw ExitCode.failure
+            }
+            // tail takes this process's place, so Ctrl-C ends it as it would any tail.
+            let tail = "/usr/bin/tail"
+            let arguments = [tail] + ServiceLog.tailArguments(path: path, lines: lines, follow: follow)
+            var pointers: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
+            pointers.append(nil)
+            execv(tail, &pointers)
+            throw CommandFailure("tail could not be started: \(String(cString: strerror(errno)))")
         }
     }
 

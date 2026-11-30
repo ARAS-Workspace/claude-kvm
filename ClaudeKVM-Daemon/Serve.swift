@@ -56,20 +56,27 @@ struct Serve: ParsableCommand {
         if let idleExit, idleExit < 0 { throw ValidationError("--idle-exit must not be negative.") }
     }
 
-    private static let clock: DateFormatter = {
+    /// The stamp of a log line: the time of day in a terminal, where the day
+    /// is today; the date as well in the installed service's log, which is
+    /// read days later.
+    private static func clock(dated: Bool) -> DateFormatter {
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss.SSS"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = dated ? "yyyy-MM-dd HH:mm:ss.SSS" : "HH:mm:ss.SSS"
         return formatter
-    }()
+    }
 
     func run() throws {
         let socketPath = socket ?? ProfileStore.defaultDirectory().appendingPathComponent("daemon.sock").path
         let profilesURL = profiles.map { URL(fileURLWithPath: $0) } ?? ProfileStore.defaultURL()
         let testMode = profiles != nil
         let (logging, tracing) = (log || trace, trace)
+        // Started by launchd, standard error is the service's log file.
+        if launchd { ServiceLog.trim(at: ServiceAgent().logURL) }
+        let clock = Self.clock(dated: launchd)
         let log: (String) -> Void = { message in
             guard logging else { return }
-            FileHandle.standardError.write(Data("[serve \(Self.clock.string(from: Date()))] \(message)\n".utf8))
+            FileHandle.standardError.write(Data("[serve \(clock.string(from: Date()))] \(message)\n".utf8))
         }
 
         // Fail now, not on the first attach, when the profiles cannot be read.
