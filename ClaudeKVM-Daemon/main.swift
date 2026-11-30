@@ -159,7 +159,8 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
               exit 0  Clean shutdown.
               exit 1  Connection failure, or connection lost for good.
             """,
-        version: daemonVersion
+        version: daemonVersion,
+        subcommands: [Serve.self]
     )
 
     // MARK: - VNC Connection

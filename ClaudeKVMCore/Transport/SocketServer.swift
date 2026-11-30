@@ -1,0 +1,110 @@
+import Darwin
+import Foundation
+
+/// Serves the protocol on a listening socket: one thread, one `poll`, every
+/// request handled in arrival order by a `ServiceCore`.
+public final class SocketServer {
+    private struct Client {
+        let session: ServiceCore.Session
+        var buffer = LineBuffer()
+    }
+
+    private let listener: Int32
+    private var core: ServiceCore
+    private var clients: [Int32: Client] = [:]
+    private var wake: [Int32] = [0, 0]
+    private let log: (String) -> Void
+    /// Called with the connection actions of each request, for the VNC layer.
+    public var onActions: ([ServiceCore.TargetAction]) -> Void = { _ in }
+
+    public init(listener: Int32, core: ServiceCore, log: @escaping (String) -> Void = { _ in }) throws {
+        self.listener = listener
+        self.core = core
+        self.log = log
+        guard pipe(&wake) == 0 else { throw SocketError("pipe") }
+    }
+
+    deinit {
+        wake.forEach { close($0) }
+    }
+
+    /// Makes `run` return; safe to call from another thread.
+    public func stop() {
+        var byte: UInt8 = 0
+        _ = write(wake[1], &byte, 1)
+    }
+
+    /// Serves until `stop`. Closes every client and the listener on the way out.
+    public func run() {
+        defer { shutDown() }
+        while true {
+            var polled = [pollfd(fd: wake[0], events: Int16(POLLIN), revents: 0),
+                          pollfd(fd: listener, events: Int16(POLLIN), revents: 0)]
+            polled += clients.keys.sorted().map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
+            let ready = poll(&polled, nfds_t(polled.count), -1)
+            if ready < 0, errno == EINTR { continue }
+            guard ready > 0, polled[0].revents == 0 else { return }
+            if polled[1].revents != 0 { acceptClient() }
+            for entry in polled.dropFirst(2) where entry.revents != 0 {
+                readFrom(entry.fd)
+            }
+        }
+    }
+
+    private func acceptClient() {
+        let descriptor = accept(listener, nil, nil)
+        guard descriptor >= 0 else { return }
+        guard (try? UnixSocket.peerUser(descriptor)) == getuid() else {
+            log("refused a connection from another user")
+            close(descriptor)
+            return
+        }
+        UnixSocket.ignoreBrokenPipe(descriptor)
+        clients[descriptor] = Client(session: core.sessionOpened())
+    }
+
+    private func readFrom(_ descriptor: Int32) {
+        guard var client = clients[descriptor] else { return }
+        var chunk = [UInt8](repeating: 0, count: 65536)
+        let count = read(descriptor, &chunk, chunk.count)
+        if count < 0, errno == EINTR || errno == EAGAIN { return }
+        guard count > 0, let lines = client.buffer.append(chunk[..<count]) else {
+            drop(descriptor)
+            return
+        }
+        clients[descriptor] = client
+        for line in lines where clients[descriptor] != nil {
+            deliver(core.handle(line: line, from: client.session, now: Self.now()))
+        }
+    }
+
+    private func drop(_ descriptor: Int32) {
+        guard let client = clients.removeValue(forKey: descriptor) else { return }
+        close(descriptor)
+        deliver(core.sessionClosed(client.session, now: Self.now()))
+    }
+
+    private func deliver(_ output: ServiceCore.Output) {
+        for line in output.lines {
+            guard let descriptor = descriptor(of: line.session) else { continue }
+            if !UnixSocket.writeLine(descriptor, line.text) { drop(descriptor) }
+        }
+        if !output.actions.isEmpty { onActions(output.actions) }
+        for session in output.closes {
+            if let descriptor = descriptor(of: session) { drop(descriptor) }
+        }
+    }
+
+    private func descriptor(of session: ServiceCore.Session) -> Int32? {
+        clients.first { $0.value.session == session }?.key
+    }
+
+    private func shutDown() {
+        for descriptor in clients.keys.sorted() { drop(descriptor) }
+        close(listener)
+    }
+
+    private static func now() -> TimeInterval {
+        ProcessInfo.processInfo.systemUptime
+    }
+}
