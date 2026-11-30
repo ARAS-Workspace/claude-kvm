@@ -130,7 +130,7 @@ jobs:
           echo "claude-kvm-daemon $said, arm64, system libraries only"
 
       - name: End-to-end tests
-        # Six suites drive the signed daemon over its socket and its MCP streams, against a VNC server they fake on
+        # The suites of Tests/EndToEnd drive the signed daemon over its socket and its MCP streams, against a VNC server they fake on
         # 127.0.0.1. Nothing outside this machine is reached.
         run: |
           set -o pipefail

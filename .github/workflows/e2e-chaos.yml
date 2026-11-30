@@ -1,0 +1,113 @@
+name: Claude KVM Daemon - End-to-End Chaos
+
+# The daemon built from the tagged commit, against a real Mac whose link is broken on purpose.
+# Triggered by .github/scripts/e2e.sh chaos, which tags a commit build-daemon passed on.
+on:
+  push:
+    tags: [ "e2e-chaos-v*" ]
+
+permissions: {}
+
+# One Mac: the end-to-end workflows take their turn at it
+concurrency:
+  group: e2e-mac
+  cancel-in-progress: false
+
+jobs:
+  chaos:
+    name: Chaos (xcode-27 → Mac over SSH)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag against project.yml
+        run: |
+          tagged="${GITHUB_REF#refs/tags/e2e-chaos-v}"
+          tree=$(grep -m1 -E '^ +MARKETING_VERSION:' project.yml | sed -E 's/^ +MARKETING_VERSION: *"?([^"]*)"? *$/\1/')
+          [ "$tagged" = "$tree" ] || { echo "::error::the tag says $tagged but project.yml says $tree"; exit 1; }
+          echo "claude-kvm-daemon $tree at ${GITHUB_SHA:0:7}"
+
+      - name: Verify LibVNCClientKit checksum
+        run: (cd Libraries/LibVNCClientKit && shasum -a 256 -c CHECKSUM.sha256)
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # Not signed with the Developer ID: the suite keeps its profiles in a file of its own and reaches the Mac
+      # through 127.0.0.1, so neither the keychain nor the Local Network permission is involved, and this job
+      # holds no certificate.
+      - name: Build Release (unsigned)
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodegen generate
+          xcodebuild build \
+            -project Claude-KVM-Daemon.xcodeproj \
+            -scheme claude-kvm-daemon \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build/release \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/release.log | xcpretty --color
+          build/release/Build/Products/Release/claude-kvm-daemon --version
+
+      # The key and the host key go to files only this user reads; neither is printed.
+      - name: Write the SSH key and the host key
+        env:
+          MAC_SSH_PRIVATE_KEY: ${{ secrets.MAC_SSH_PRIVATE_KEY }}
+          MAC_SSH_KNOWN_HOSTS: ${{ secrets.MAC_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/e2e"
+          printf '%s\n' "$MAC_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/e2e/key"
+          printf '%s\n' "$MAC_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/e2e/known_hosts"
+          [ -s "$RUNNER_TEMP/e2e/key" ] && [ -s "$RUNNER_TEMP/e2e/known_hosts" ] || { echo "::error::MAC_SSH_PRIVATE_KEY or MAC_SSH_KNOWN_HOSTS is empty"; exit 1; }
+
+      - name: Chaos suite
+        env:
+          MAC_HOST: ${{ secrets.MAC_HOST }}
+          MAC_VNC_USERNAME: ${{ secrets.MAC_VNC_USERNAME }}
+          MAC_VNC_PASSWORD: ${{ secrets.MAC_VNC_PASSWORD }}
+          CHAOS_SOAK_SECONDS: "600"
+        run: |
+          set -o pipefail
+          export MAC_SSH_KEY_FILE="$RUNNER_TEMP/e2e/key"
+          export MAC_SSH_KNOWN_HOSTS_FILE="$RUNNER_TEMP/e2e/known_hosts"
+          node Tests/Chaos/chaos-check.mjs build/release/Build/Products/Release/claude-kvm-daemon 2>&1 | tee build/chaos.log
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Chaos — claude-kvm-daemon at ${GITHUB_SHA:0:7}"
+            echo ""
+            if [ -f build/chaos.log ]; then
+              echo '```'
+              grep -E '^(-- |PASS|FAIL|SKIP|TIMEOUT|target:|[0-9]+/[0-9]+ passed)' build/chaos.log || true
+              echo '```'
+            else
+              echo "The suite did not run."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/e2e"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-chaos-output
+          path: |
+            build/chaos.log
+            build/release.log
+          if-no-files-found: ignore
+          retention-days: 14
