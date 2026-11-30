@@ -24,6 +24,12 @@ public struct LivenessMonitor: Equatable, Sendable {
         self.lastHeard = now
     }
 
+    /// True from the question until the target says anything. A server keeps one
+    /// request and lets the newest take its place, so the owner asks for nothing
+    /// else meanwhile: a request for changes sent after the question would
+    /// displace it, and on a still screen that request is never answered.
+    public var isAwaitingAnswer: Bool { probeSent != nil }
+
     /// The target sent something, whatever it was.
     public mutating func heard(now: TimeInterval) {
         lastHeard = now

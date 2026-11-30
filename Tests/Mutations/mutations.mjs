@@ -60,6 +60,12 @@ export const mutations = [
     unit: ['SocketServerTests/testAPeerThatTakesNothingIsGivenUpOnAfterTheLimitNotTwiceTheLimit'],
   },
   {
+    id: 'probe-stands-alone',
+    guards: 'the question that asks whether a still target is alive is not displaced by a request for changes',
+    edits: [{ file: 'ClaudeKVM-Daemon/VNC/VNCBridge.swift', find: 'if !liveness.isAwaitingAnswer { requestUpdates(client) }', replace: 'requestUpdates(client)' }],
+    suite: 'serve-vnc-check',
+  },
+  {
     id: 'gesture-of-several-inputs',
     guards: 'control moves when the last of a session\'s inputs has finished, not the first',
     edits: [{ file: 'ClaudeKVMCore/Connection/ControlArbiter.swift',

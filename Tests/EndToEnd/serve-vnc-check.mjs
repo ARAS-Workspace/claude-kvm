@@ -95,6 +95,16 @@ check('loss announced to every session', lostA?.params.reason === 'not_connected
 await rfb.startServer();
 check('reconnects after the loss', !!(await a.note(state('connected'), 15000)) && !!(await b.note(state('connected'), 2000)));
 
+// 5a. A still screen on a server that keeps one request and lets the newest take its place, as a busy or
+// distant server does. The question that asks whether the target is alive must not be displaced by the
+// requests for changes that follow it.
+a.notes.length = 0;
+rfb.answerLateBy(80);
+await sleep(16000);
+rfb.answerLateBy(0);
+check('a still screen on a slow server is not taken for a lost target', !a.notes.some((n) => n.method === 'state_changed'), JSON.stringify(a.notes.filter((n) => n.method === 'state_changed').map((n) => n.params.state)));
+check('and it still answers', (await a.call('screenshot', { max_dimension: 200 })).result?.width === 200);
+
 // 5b. A target that stops answering without closing the connection (paused, asleep, cut off).
 a.notes.length = 0; b.notes.length = 0;
 rfb.freeze();

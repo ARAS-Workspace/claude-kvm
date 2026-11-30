@@ -17,6 +17,17 @@ final class LivenessMonitorTests: XCTestCase {
         XCTAssertEqual(monitor.check(now: 6), .alive, "the probe is not repeated while it is outstanding")
     }
 
+    func testNothingElseIsAskedWhileTheProbeIsOutstanding() {
+        var monitor = LivenessMonitor(now: 0)
+        XCTAssertFalse(monitor.isAwaitingAnswer)
+        _ = monitor.check(now: 5)
+        XCTAssertTrue(monitor.isAwaitingAnswer)
+        _ = monitor.check(now: 6)
+        XCTAssertTrue(monitor.isAwaitingAnswer, "until the target says something")
+        monitor.heard(now: 6.1)
+        XCTAssertFalse(monitor.isAwaitingAnswer)
+    }
+
     func testAnAnsweredProbeClearsTheSilence() {
         var monitor = LivenessMonitor(now: 0)
         _ = monitor.check(now: 5)

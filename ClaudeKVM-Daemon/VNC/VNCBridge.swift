@@ -306,7 +306,8 @@ final class VNCBridge: @unchecked Sendable {
             liveness.heard(now: ProcessInfo.processInfo.systemUptime)
         }
         guard stillAnswering(client) else { return false }
-        requestUpdates(client)
+        // The question stands alone until it is answered: see LivenessMonitor.isAwaitingAnswer
+        if !liveness.isAwaitingAnswer { requestUpdates(client) }
         return true
     }
 
