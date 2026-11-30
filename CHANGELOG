@@ -28,7 +28,9 @@ TR:
    denetimin ne zaman alınacağını.
  - service install, servisi launchd ajanı olarak kurar: bir oturum
    bağlanınca başlar, gerek kalmayınca çıkar. service log günlüğünü
-   gösterir ya da izler.
+   gösterir ya da izler, --clear ile boşaltır. Günlük bir megabaytı
+   aşınca servis yeni yarısını tutar: başlarken ve çalışırken saatte
+   bir.
  - macOS hedefinde paste metni yazar; Apple'ın VNC sunucusu
    yapıştırılan panoyu kabul etmez.
  - Kaldırılanlar: stdin ve stdout üzerinden çalışan ilk nesil kip,
@@ -60,7 +62,9 @@ EN:
    another session.
  - service install sets the service up as a launchd agent: it starts
    when a session connects and exits when it is no longer needed.
-   service log shows its log, or follows it.
+   service log shows its log, follows it, or empties it with --clear.
+   Past one megabyte the service keeps the newer half of the log, when
+   it starts and every hour while it runs.
  - On a macOS target paste types the text; Apple's VNC server does not
    accept a pasted clipboard.
  - Removed: the first generation's mode over stdin and stdout, the
