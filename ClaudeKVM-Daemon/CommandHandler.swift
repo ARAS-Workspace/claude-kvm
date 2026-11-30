@@ -54,6 +54,12 @@ extension ClaudeKVMDaemon {
         let id = req.id
         let p = req.params
 
+        // After a resolution change the framebuffer is blank until the next
+        // full frame; do not hand out (or diff, or OCR) a black picture.
+        if ["screenshot", "cursor_crop", "diff_check", "set_baseline", "detect_elements"].contains(req.method) {
+            await vnc.waitForFullFrame(timeout: 3)
+        }
+
         do {
             switch req.method {
 

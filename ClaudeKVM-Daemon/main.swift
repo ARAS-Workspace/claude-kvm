@@ -122,6 +122,12 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
             NOTIFICATIONS (server → caller, no id):
               vnc_state      {state}                    Connection state changes
               ready          {scaledWidth, scaledHeight} VNC connected, dimensions
+              display_changed {scaledWidth, scaledHeight} Server resolution changed
+
+            CONNECTION LOSS:
+              The daemon reconnects automatically (--max-reconnect-attempts,
+              --reconnect-delay). When it gives up, or with --no-reconnect,
+              it exits with status 1 so the caller can restart it.
 
             COORDINATE SYSTEM:
               All coordinates are in scaled display space.
@@ -143,7 +149,7 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
               stdout  PC responses and notifications (NDJSON).
               stderr  Verbose logs (-v) and errors ([ERROR] prefix).
               exit 0  Clean shutdown.
-              exit 1  Connection failure.
+              exit 1  Connection failure, or connection lost for good.
             """
     )
 
@@ -234,6 +240,24 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
             maxDimension: maxDimension
         )
         log("Display: \(scaling.nativeWidth)×\(scaling.nativeHeight) → \(scaling.scaledWidth)×\(scaling.scaledHeight)")
+
+        // Runs on the VNC message queue (or the reconnect task) — it must not
+        // call back into VNCBridge accessors that hop onto that queue.
+        vnc.onFramebufferResize = { width, height in
+            guard scaling.updateNative(width: width, height: height) else { return }
+            self.log("Display changed: \(width)×\(height) → \(scaling.scaledWidth)×\(scaling.scaledHeight)")
+            self.notify("display_changed", params: [
+                "scaledWidth": .int(scaling.scaledWidth),
+                "scaledHeight": .int(scaling.scaledHeight),
+            ])
+        }
+        // Pick up a resize that landed before the handler was installed.
+        scaling.updateNative(width: vnc.framebufferWidth, height: vnc.framebufferHeight)
+
+        vnc.onConnectionLost = {
+            self.printError("VNC connection lost — giving up")
+            Foundation.exit(1)
+        }
 
         notify("ready", params: [
             "scaledWidth": .int(scaling.scaledWidth),

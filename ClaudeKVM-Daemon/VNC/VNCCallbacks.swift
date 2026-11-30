@@ -35,14 +35,29 @@ func vncMallocFrameBuffer(_ client: UnsafeMutablePointer<rfbClient>?) -> rfbBool
     memset(buffer, 0, size)
     client.pointee.frameBuffer = buffer.assumingMemoryBound(to: UInt8.self)
     b.log("Framebuffer allocated: \(width)×\(height) (\(size) bytes)")
+    b.framebufferDidReset()
     b.updateState(.connected(width: width, height: height))
+    b.onFramebufferResize?(width, height)
 
     return -1 // rfbBool TRUE = -1
 }
 
+/// Called after each rectangle of a framebuffer update has been decoded.
+func vncGotFrameBufferUpdate(
+    _ client: UnsafeMutablePointer<rfbClient>?,
+    _ x: Int32, _ y: Int32, _ w: Int32, _ h: Int32
+) {
+    guard let b = bridge(from: client) else { return }
+    b.framebufferRectReceived(width: Int(w), height: Int(h))
+}
+
 /// Called once when all rectangles in a framebuffer update have been received.
 func vncFinishedFrameBufferUpdate(_ client: UnsafeMutablePointer<rfbClient>?) {
-    guard let b = bridge(from: client) else { return }
+    guard let client, let b = bridge(from: client) else { return }
+    b.framebufferUpdateFinished(
+        framebufferWidth: Int(client.pointee.width),
+        framebufferHeight: Int(client.pointee.height)
+    )
     b.framebufferUpdateContinuation?.yield(())
 }
 

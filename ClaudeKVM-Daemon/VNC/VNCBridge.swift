@@ -12,6 +12,12 @@ final class VNCBridge: @unchecked Sendable {
     /// Whether the VNC server is macOS Apple VNC (detected from RFB version 003.889 or --macos flag)
     var isMacOS: Bool = false
     var onStateChange: ((VNCConnectionState) -> Void)?
+    /// Called whenever LibVNC (re)allocates the framebuffer — initial connect,
+    /// reconnect, or a server-side resolution change. Arguments: native width, height.
+    var onFramebufferResize: ((Int, Int) -> Void)?
+    /// Called once when the connection is lost for good (auto-reconnect disabled
+    /// or all reconnect attempts exhausted).
+    var onConnectionLost: (() -> Void)?
 
     // MARK: Internal Properties (accessed by VNCCallbacks)
 
@@ -20,13 +26,31 @@ final class VNCBridge: @unchecked Sendable {
 
     // MARK: Private Properties
 
+    /// Only touched on messageQueue once published by `establish()`. LibVNC writes
+    /// into (and may reallocate) the framebuffer from the message loop, so every
+    /// reader has to hop onto the same queue.
     private var client: UnsafeMutablePointer<rfbClient>?
     private let stateStorage = OSAllocatedUnfairLock(initialState: VNCConnectionState.disconnected)
     private let isRunning = OSAllocatedUnfairLock(initialState: false)
+    /// Set by an explicit `disconnect()` — stops any reconnect loop in flight.
+    private let isStopped = OSAllocatedUnfairLock(initialState: false)
     private var messageLoopTask: Task<Void, Never>?
     private let messageQueue = DispatchQueue(label: "vnc.message-loop", qos: .userInteractive)
     /// Only touched on messageQueue (message loop).
     private var lastUpdateRequestNs: UInt64 = 0
+
+    // First full frame. A fresh framebuffer is zero-filled, and Apple's server
+    // answers incremental requests with changed regions only — it also drops
+    // the full request LibVNC sends during the handshake. Until a complete
+    // frame has arrived the framebuffer is mostly black, so the message loop
+    // keeps asking for one and readers wait for it.
+    private let hasFullFrame = OSAllocatedUnfairLock(initialState: false)
+    /// Only touched on messageQueue, or before the message loop starts.
+    private var lastFullRequestNs: UInt64 = 0
+    private var fullRequestCount = 0
+    private var updateArea = 0
+    private static let fullRequestIntervalNs: UInt64 = 500_000_000
+    private static let maxFullRequests = 10
     private var reconnectCount = 0
     private var stateStreamContinuation: AsyncStream<VNCConnectionState>.Continuation?
 
@@ -37,12 +61,19 @@ final class VNCBridge: @unchecked Sendable {
     }
 
     deinit {
-        disconnect()
+        // No other references exist here, so no queue hop (and no deadlock risk
+        // if the last release happens on messageQueue).
+        teardownClient()
     }
 
     // MARK: - Connection Lifecycle
 
     func connect() async throws {
+        isStopped.withLock { $0 = false }
+        try await establish()
+    }
+
+    private func establish() async throws {
         guard !stateStorage.withLock({ $0.isConnected }) else {
             throw VNCError.alreadyConnected
         }
@@ -57,7 +88,6 @@ final class VNCBridge: @unchecked Sendable {
             throw VNCError.connectionFailed("rfbGetClient returned nil")
         }
 
-        self.client = newClient
         newClient.pointee.serverPort = Int32(config.port)
         newClient.pointee.serverHost = strdup(config.host)
 
@@ -65,6 +95,7 @@ final class VNCBridge: @unchecked Sendable {
         rfbClientSetClientData(newClient, &vncBridgeTag, unmanaged.toOpaque())
 
         newClient.pointee.MallocFrameBuffer = vncMallocFrameBuffer
+        newClient.pointee.GotFrameBufferUpdate = vncGotFrameBufferUpdate
         newClient.pointee.FinishedFrameBufferUpdate = vncFinishedFrameBufferUpdate
         newClient.pointee.GetPassword = vncGetPassword
         newClient.pointee.GetCredential = vncGetCredential
@@ -74,13 +105,15 @@ final class VNCBridge: @unchecked Sendable {
             newClient.pointee.connectTimeout = UInt32(config.connectTimeout)
         }
 
-        // rfbInitClient calls rfbClientCleanup internally on failure — do NOT double-free
+        // rfbInitClient calls rfbClientCleanup internally on failure — do NOT double-free.
+        // The client is published only after the handshake succeeds, so commands
+        // never see a half-initialised connection.
         var argc: Int32 = 0
         guard rfbInitClient(newClient, &argc, nil) != 0 else {
-            self.client = nil
             updateState(.error("Connection refused or handshake failed"))
             throw VNCError.connectionFailed("\(config.host):\(config.port)")
         }
+        messageQueue.sync { self.client = newClient }
 
         log("Connected: \(newClient.pointee.width)×\(newClient.pointee.height)")
         reconnectCount = 0
@@ -89,28 +122,39 @@ final class VNCBridge: @unchecked Sendable {
         log("macOS mode after connect: \(isMacOS)")
 
         startMessageLoop()
+
+        // Callers are told the connection is up only once there is a picture to show.
+        if !(await waitForFullFrame(timeout: 5)) {
+            log("No full frame within 5s — continuing with a partial framebuffer")
+        }
     }
 
     func disconnect() {
         log("Disconnecting")
+        isStopped.withLock { $0 = true }
         isRunning.withLock { $0 = false }
         messageLoopTask?.cancel()
         messageLoopTask = nil
 
-        if let client {
-            if client.pointee.frameBuffer != nil {
-                free(client.pointee.frameBuffer)
-                client.pointee.frameBuffer = nil
-            }
-            if client.pointee.serverHost != nil {
-                free(client.pointee.serverHost)
-                client.pointee.serverHost = nil
-            }
-            rfbClientCleanup(client)
-            self.client = nil
-        }
+        messageQueue.sync { teardownClient() }
 
         updateState(.disconnected)
+    }
+
+    /// Free the LibVNC client and its framebuffer. Must run on messageQueue
+    /// (or from deinit, when nothing else can reach the client).
+    private func teardownClient() {
+        guard let client else { return }
+        if client.pointee.frameBuffer != nil {
+            free(client.pointee.frameBuffer)
+            client.pointee.frameBuffer = nil
+        }
+        if client.pointee.serverHost != nil {
+            free(client.pointee.serverHost)
+            client.pointee.serverHost = nil
+        }
+        rfbClientCleanup(client)
+        self.client = nil
     }
 
     // MARK: - State
@@ -144,13 +188,17 @@ final class VNCBridge: @unchecked Sendable {
     }
 
     var framebufferWidth: Int {
-        guard let client else { return 0 }
-        return Int(client.pointee.width)
+        messageQueue.sync {
+            guard let client else { return 0 }
+            return Int(client.pointee.width)
+        }
     }
 
     var framebufferHeight: Int {
-        guard let client else { return 0 }
-        return Int(client.pointee.height)
+        messageQueue.sync {
+            guard let client else { return 0 }
+            return Int(client.pointee.height)
+        }
     }
 
     var framebufferBytesPerRow: Int {
@@ -159,17 +207,63 @@ final class VNCBridge: @unchecked Sendable {
         return Int(client.pointee.width) * bpp
     }
 
+    /// Runs `body` on messageQueue, so the message loop can neither write into
+    /// nor reallocate/free the framebuffer while it is being read. The pointer
+    /// must not escape `body`. Never call this from messageQueue itself.
     func withFramebuffer<T>(_ body: (UnsafeRawBufferPointer, Int, Int) -> T) -> T? {
-        guard let client, client.pointee.frameBuffer != nil else { return nil }
-        let width = Int(client.pointee.width)
-        let height = Int(client.pointee.height)
-        let bpp = Int(client.pointee.format.bitsPerPixel) / 8
-        let size = width * height * bpp
-        let buffer = UnsafeRawBufferPointer(
-            start: UnsafeRawPointer(client.pointee.frameBuffer),
-            count: size
-        )
-        return body(buffer, width, height)
+        messageQueue.sync {
+            guard let client, client.pointee.frameBuffer != nil else { return nil }
+            let width = Int(client.pointee.width)
+            let height = Int(client.pointee.height)
+            let bpp = Int(client.pointee.format.bitsPerPixel) / 8
+            let size = width * height * bpp
+            let buffer = UnsafeRawBufferPointer(
+                start: UnsafeRawPointer(client.pointee.frameBuffer),
+                count: size
+            )
+            return body(buffer, width, height)
+        }
+    }
+
+    // MARK: - First Full Frame
+
+    /// LibVNC (re)allocated the framebuffer: it is blank until a full frame arrives.
+    func framebufferDidReset() {
+        hasFullFrame.withLock { $0 = false }
+        lastFullRequestNs = 0
+        fullRequestCount = 0
+        updateArea = 0
+    }
+
+    /// One rectangle of the update in progress has been decoded.
+    func framebufferRectReceived(width: Int, height: Int) {
+        updateArea += width * height
+    }
+
+    /// The update in progress is complete. It counts as a full frame when its
+    /// rectangles add up to the whole framebuffer.
+    func framebufferUpdateFinished(framebufferWidth: Int, framebufferHeight: Int) {
+        let area = updateArea
+        updateArea = 0
+        guard area >= framebufferWidth * framebufferHeight else { return }
+        let first = hasFullFrame.withLock { ready -> Bool in
+            let wasReady = ready
+            ready = true
+            return !wasReady
+        }
+        if first { log("Full frame received (after \(fullRequestCount) request(s))") }
+    }
+
+    /// Wait until the framebuffer holds a complete frame. Returns at once when
+    /// it already does or when there is no connection to wait for.
+    @discardableResult
+    func waitForFullFrame(timeout: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if hasFullFrame.withLock({ $0 }) { return true }
+            if !stateStorage.withLock({ $0.isConnected }) || Date() >= deadline { return false }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
     }
 
     func frameUpdates() -> AsyncStream<Void> {
@@ -301,6 +395,25 @@ final class VNCBridge: @unchecked Sendable {
                         // screenshots read the local framebuffer, so ≤50ms
                         // staleness is invisible to callers.
                         let now = DispatchTime.now().uptimeNanoseconds
+
+                        // Ask for a full frame until one arrives. The server
+                        // may drop requests made right after the handshake, so
+                        // one request is not enough; the cap keeps a server that
+                        // never sends a whole frame from being asked forever.
+                        if !self.hasFullFrame.withLock({ $0 }),
+                           now &- self.lastFullRequestNs > Self.fullRequestIntervalNs {
+                            if self.fullRequestCount >= Self.maxFullRequests {
+                                self.log("No full frame after \(self.fullRequestCount) requests — giving up")
+                                self.hasFullFrame.withLock { $0 = true }
+                            } else {
+                                _ = SendFramebufferUpdateRequest(
+                                    client, 0, 0, client.pointee.width, client.pointee.height, 0
+                                )
+                                self.fullRequestCount += 1
+                                self.lastFullRequestNs = now
+                            }
+                        }
+
                         if now &- self.lastUpdateRequestNs > 50_000_000 {
                             _ = SendIncrementalFramebufferUpdateRequest(client)
                             self.lastUpdateRequestNs = now
@@ -320,49 +433,56 @@ final class VNCBridge: @unchecked Sendable {
     }
 
     private func handleDisconnection() {
-        guard isRunning.withLock({ $0 }) else { return }
-        isRunning.withLock { $0 = false }
+        // Atomic test-and-clear: only the first caller after a live message loop
+        // proceeds. An explicit disconnect() clears the flag first, so it wins.
+        let wasRunning = isRunning.withLock { running -> Bool in
+            let previous = running
+            running = false
+            return previous
+        }
+        guard wasRunning else { return }
 
         log("Connection lost")
+        messageQueue.sync { teardownClient() }
         updateState(.error("Connection lost"))
 
         guard config.autoReconnect else {
-            updateState(.disconnected)
+            giveUp()
             return
         }
 
-        guard reconnectCount < config.maxReconnectAttempts else {
-            log("Max reconnect attempts reached (\(config.maxReconnectAttempts))")
-            updateState(.disconnected)
-            return
-        }
+        Task { await self.reconnectLoop() }
+    }
 
-        reconnectCount += 1
-        let delay = config.reconnectDelay * Double(min(reconnectCount, 5))
-        log("Reconnecting (\(reconnectCount)/\(config.maxReconnectAttempts)) in \(delay)s...")
+    /// Retry until connected, stopped, or out of attempts. A failed attempt
+    /// never started a message loop, so the retry has to be driven from here
+    /// rather than from handleDisconnection().
+    private func reconnectLoop() async {
+        while reconnectCount < config.maxReconnectAttempts {
+            reconnectCount += 1
+            let delay = config.reconnectDelay * Double(min(reconnectCount, 5))
+            log("Reconnecting (\(reconnectCount)/\(config.maxReconnectAttempts)) in \(delay)s...")
 
-        if let client {
-            if client.pointee.frameBuffer != nil {
-                free(client.pointee.frameBuffer)
-                client.pointee.frameBuffer = nil
-            }
-            if client.pointee.serverHost != nil {
-                free(client.pointee.serverHost)
-                client.pointee.serverHost = nil
-            }
-            rfbClientCleanup(client)
-            self.client = nil
-        }
-
-        Task {
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            if isStopped.withLock({ $0 }) { return }
+
             do {
-                try await connect()
+                try await establish()
+                if isStopped.withLock({ $0 }) { disconnect() }
+                return
             } catch {
                 log("Reconnect failed: \(error.localizedDescription)")
-                handleDisconnection()
             }
         }
+
+        log("Max reconnect attempts reached (\(config.maxReconnectAttempts))")
+        giveUp()
+    }
+
+    private func giveUp() {
+        guard !isStopped.withLock({ $0 }) else { return }
+        updateState(.disconnected)
+        onConnectionLost?()
     }
 
     // MARK: - Logging
