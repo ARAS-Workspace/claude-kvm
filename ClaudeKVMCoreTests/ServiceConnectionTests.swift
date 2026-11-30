@@ -66,7 +66,10 @@ final class ServiceConnectionTests: XCTestCase {
         _ = core.connectFailed(target: target, .unreachable)
         let output = core.retryTimerFired(target: target)
         XCTAssertEqual(output.actions, [.init(target: target, action: .connect)])
-        XCTAssertEqual(notes(output, to: session).first?["params"]?["state"], "connecting")
+        // A retry is not a first connection: it is still "reconnecting".
+        let params = notes(output, to: session).first?["params"]
+        XCTAssertEqual(params?["state"], "reconnecting")
+        XCTAssertEqual(params?["retry_in_ms"], .null)
     }
 
     func testARefusedPasswordStopsAndIsReported() {
@@ -93,10 +96,11 @@ final class ServiceConnectionTests: XCTestCase {
         XCTAssertEqual(output.actions, [.init(target: target, action: .scheduleRetry(after: 1))])
         XCTAssertEqual(notes(output, to: session).first?["params"]?["state"], "reconnecting")
         XCTAssertEqual(send(session, "status")["result"]?["retry_in_ms"], .int(1000))
-        // The request itself starts an attempt, so it is told "connecting".
+        // The request itself starts an attempt; the outage is not over.
         let error = send(session, "screenshot")["error"]
         XCTAssertEqual(error?["code"], "not_connected")
-        XCTAssertEqual(error?["data"]?["state"], "connecting")
+        XCTAssertEqual(error?["data"]?["state"], "reconnecting")
+        XCTAssertEqual(error?["data"]?["retry_in_ms"], .null)
     }
 
     func testARequestDuringAnOutageTriesAtOnce() {

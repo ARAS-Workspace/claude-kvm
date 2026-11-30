@@ -214,7 +214,7 @@ public struct ServiceCore {
         return .object([
             "profile": .string(state.profileName),
             "target": .string(target),
-            "state": .string(state.machine.state.name),
+            "state": .string(state.machine.stateName),
             "display": display,
             "controller": .string(state.arbiter.role(of: session, now: now).rawValue),
             "sessions": .int(state.sessions.count),
@@ -231,9 +231,9 @@ public struct ServiceCore {
             return ProtocolError(.authFailed, "The target refused the password of this profile.")
         }
         return ProtocolError(
-            .notConnected, "The target is not connected (\(machine.state.name)).",
+            .notConnected, "The target is not connected (\(machine.stateName)).",
             data: [
-                "state": .string(machine.state.name),
+                "state": .string(machine.stateName),
                 "retry_in_ms": machine.retryDelay.map { .int(Int($0 * 1000)) } ?? .null
             ]
         )

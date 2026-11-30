@@ -16,7 +16,9 @@ public struct ConnectionMachine: Equatable, Sendable {
         case reconnecting
         case authFailed
 
-        /// The state name of protocol v2; a closed connection is not reported.
+        /// The state name of protocol v2 for a first connection; a closed
+        /// connection is not reported. `ConnectionMachine.stateName` is the
+        /// name that knows whether an attempt follows an outage.
         public var name: String {
             switch self {
             case .closed, .connecting: "connecting"
@@ -44,6 +46,15 @@ public struct ConnectionMachine: Equatable, Sendable {
     public private(set) var retryDelay: TimeInterval?
     private var backoff: RetryBackoff
     private var idleCloseScheduled = false
+    /// An attempt has failed or the connection was lost, and none has
+    /// succeeded since: the attempts that run now are retries.
+    private var retrying = false
+
+    /// The state name of protocol v2. An attempt that follows an outage is
+    /// still `reconnecting`: `connecting` is the first connection only.
+    public var stateName: String {
+        state == .connecting && retrying ? State.reconnecting.name : state.name
+    }
 
     public init(idleTimeout: TimeInterval = 60, backoff: RetryBackoff = RetryBackoff()) {
         self.idleTimeout = max(0, idleTimeout)
@@ -59,6 +70,7 @@ public struct ConnectionMachine: Equatable, Sendable {
         case .closed:
             backoff.reset()
             lastFailure = nil
+            retrying = false
             actions += startAttempt()
         case .reconnecting where retryDelay == nil:
             // Retries were paused while nobody was attached.
@@ -89,6 +101,7 @@ public struct ConnectionMachine: Equatable, Sendable {
         guard state == .connecting else { return [] }
         state = .connected(width: width, height: height)
         lastFailure = nil
+        retrying = false
         backoff.reset()
         return []
     }
@@ -98,9 +111,11 @@ public struct ConnectionMachine: Equatable, Sendable {
         lastFailure = failure
         guard failure.isRetryable else {
             state = .authFailed
+            retrying = false
             return []
         }
         state = .reconnecting
+        retrying = true
         return scheduleRetry()
     }
 
@@ -108,6 +123,7 @@ public struct ConnectionMachine: Equatable, Sendable {
         guard case .connected = state else { return [] }
         lastFailure = .lost
         state = .reconnecting
+        retrying = true
         return scheduleRetry()
     }
 
@@ -181,6 +197,7 @@ public struct ConnectionMachine: Equatable, Sendable {
     private mutating func close() -> [Action] {
         guard state != .closed else { return [] }
         state = .closed
+        retrying = false
         return [.disconnect]
     }
 }

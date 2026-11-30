@@ -105,7 +105,11 @@ extension MCPSession {
         if let reason = status["reason"]?.stringValue {
             lines.append("reason: \(Self.reasons[reason] ?? reason)")
         }
-        if let retry = status["retry_in_ms"]?.intValue { lines.append("next attempt in: \(retry / 1000) s") }
+        if let retry = status["retry_in_ms"]?.intValue {
+            lines.append("next attempt in: \(retry / 1000) s")
+        } else if status["state"]?.stringValue == "reconnecting" {
+            lines.append("next attempt: under way")
+        }
         let controller = status["controller"]?.stringValue ?? "none"
         lines.append("controller: \(Self.controllers[controller] ?? controller)")
         if let sessions = status["sessions"]?.intValue { lines.append("sessions on this target: \(sessions)") }

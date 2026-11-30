@@ -178,4 +178,37 @@ final class ConnectionMachineTests: XCTestCase {
         XCTAssertEqual(ConnectionMachine.State.reconnecting.name, "reconnecting")
         XCTAssertEqual(ConnectionMachine.State.authFailed.name, "auth_failed")
     }
+
+    func testAnAttemptAfterAnOutageIsStillReconnecting() {
+        var machine = ConnectionMachine()
+        _ = machine.sessionAttached()
+        XCTAssertEqual(machine.stateName, "connecting")
+        _ = machine.connectFailed(.timeout)
+        XCTAssertEqual(machine.stateName, "reconnecting")
+        _ = machine.retryTimerFired()
+        XCTAssertEqual(machine.state, .connecting)
+        XCTAssertEqual(machine.stateName, "reconnecting")
+        _ = machine.connectSucceeded(width: 1, height: 1)
+        XCTAssertEqual(machine.stateName, "connected")
+        _ = machine.connectionLost()
+        _ = machine.requestArrived()
+        XCTAssertEqual(machine.stateName, "reconnecting")
+    }
+
+    func testAFreshStartIsConnectingAgain() {
+        var machine = ConnectionMachine(idleTimeout: 0)
+        _ = machine.sessionAttached()
+        _ = machine.connectFailed(.timeout)
+        _ = machine.sessionDetached()
+        _ = machine.sessionAttached()
+        XCTAssertEqual(machine.stateName, "connecting")
+
+        var refused = ConnectionMachine()
+        _ = refused.sessionAttached()
+        _ = refused.connectFailed(.timeout)
+        _ = refused.retryTimerFired()
+        _ = refused.connectFailed(.authentication)
+        _ = refused.reconnectRequested()
+        XCTAssertEqual(refused.stateName, "connecting")
+    }
 }

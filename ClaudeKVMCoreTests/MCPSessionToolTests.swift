@@ -215,5 +215,6 @@ final class MCPSessionToolTests: MCPSessionTestCase {
         let message = text(toClient(answer(request, status)).first)
         XCTAssertTrue(message.contains("state: reconnecting"))
         XCTAssertTrue(message.contains("display: 1280×800"), "the view is kept through an outage")
+        XCTAssertTrue(message.contains("next attempt: under way"), "no delay is given while an attempt runs")
     }
 }

@@ -126,6 +126,7 @@ final class ConnectionRunner: @unchecked Sendable {
             case .success(let bridge):
                 let (width, height) = (bridge.framebufferWidth, bridge.framebufferHeight)
                 adopt(bridge, for: target, attempt: attempt)
+                log("\(target): connected (\(width)×\(height))")
                 server.post { $0.connectSucceeded(target: target, width: width, height: height) }
             case .failure(let failure):
                 log("\(target): connect failed (\(failure.code))")
@@ -139,6 +140,7 @@ final class ConnectionRunner: @unchecked Sendable {
         bridge.onConnectionLost = { [weak self] in
             guard let self else { return }
             if forget(bridgeOf: target, attempt: attempt) {
+                log("\(target): connection lost")
                 server.post { $0.connectionLost(target: target) }
             }
         }

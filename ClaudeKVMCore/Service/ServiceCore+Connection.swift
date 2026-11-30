@@ -53,7 +53,7 @@ extension ServiceCore {
         let actions = event(&state.machine)
         output.actions = actions.map { TargetAction(target: target, action: $0) }
         targets[target] = state.machine.state == .closed && state.sessions.isEmpty ? nil : state
-        let changed = before.state.name != state.machine.state.name || before.retryDelay != state.machine.retryDelay
+        let changed = before.stateName != state.machine.stateName || before.retryDelay != state.machine.retryDelay
         if changed {
             let params = stateParams(state.machine)
             for session in state.sessions.sorted() {
@@ -65,7 +65,7 @@ extension ServiceCore {
 
     private func stateParams(_ machine: ConnectionMachine) -> JSONValue {
         var params: [String: JSONValue] = [
-            "state": .string(machine.state.name),
+            "state": .string(machine.stateName),
             "retry_in_ms": machine.retryDelay.map { .int(Int($0 * 1000)) } ?? .null,
             "reason": machine.lastFailure.map { .string($0.code) } ?? .null
         ]
