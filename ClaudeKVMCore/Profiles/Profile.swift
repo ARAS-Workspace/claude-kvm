@@ -1,7 +1,7 @@
 import Foundation
 
 /// A named target: where to connect and how. The password is not part of it;
-/// the service keeps it in a file of its own, named after the profile.
+/// it is kept in the login keychain, under the profile's name.
 public struct Profile: Codable, Equatable, Sendable {
     public var host: String
     public var port: Int

@@ -21,6 +21,14 @@ public enum ConnectFailure: Error, Equatable, Sendable {
         }
     }
 
+    /// What happened, in words, where the code alone says too little: the
+    /// text of a failure that has no code of its own, such as a keychain that
+    /// is locked. It never holds a secret; it is shown in status and the log.
+    public var detail: String? {
+        if case .other(let text) = self, !text.isEmpty { return text }
+        return nil
+    }
+
     /// A refused password is not tried again: repeating it can lock the account.
     public var isRetryable: Bool {
         self != .authentication

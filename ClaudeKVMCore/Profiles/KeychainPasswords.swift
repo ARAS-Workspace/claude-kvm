@@ -39,7 +39,9 @@ public struct KeychainPasswords: PasswordStore, Equatable {
         var query = query(name)
         query[kSecReturnAttributes] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
-        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+        // Anything but "not found" means an item is there, even when it cannot
+        // be read now: a locked keychain must not look like no password.
+        return SecItemCopyMatching(query as CFDictionary, nil) != errSecItemNotFound
     }
 
     public func set(_ password: String, for name: String) throws {

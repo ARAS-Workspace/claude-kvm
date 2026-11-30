@@ -75,8 +75,9 @@ func vncGotXCutText(
     _ text: UnsafePointer<CChar>?, _ len: Int32
 ) {
     guard let owner = bridge(from: client) else { return }
-    guard let text else { return }
-    owner.log("Clipboard: \(String(cString: text))")
+    guard text != nil else { return }
+    // What was copied on the target may be a password: its length is logged, never its text.
+    owner.log("Clipboard: \(len) byte(s) from the target")
 }
 
 // MARK: - ARD Authentication

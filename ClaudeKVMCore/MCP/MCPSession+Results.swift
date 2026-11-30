@@ -121,7 +121,8 @@ extension MCPSession {
             lines.append("display: \(size) (native \(view.native.width)×\(view.native.height))")
         }
         if let reason = status["reason"]?.stringValue {
-            lines.append("reason: \(Self.reasons[reason] ?? reason)")
+            // A failure without a code of its own says what happened in words.
+            lines.append("reason: \(status["reason_detail"]?.stringValue ?? Self.reasons[reason] ?? reason)")
         }
         if let retry = status["retry_in_ms"]?.intValue {
             lines.append("next attempt in: \(retry / 1000) s")

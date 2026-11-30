@@ -67,7 +67,8 @@ extension ServiceCore {
         var params: [String: JSONValue] = [
             "state": .string(machine.stateName),
             "retry_in_ms": machine.retryDelay.map { .int(Int($0 * 1000)) } ?? .null,
-            "reason": machine.lastFailure.map { .string($0.code) } ?? .null
+            "reason": machine.lastFailure.map { .string($0.code) } ?? .null,
+            "reason_detail": machine.lastFailure?.detail.map(JSONValue.string) ?? .null
         ]
         if case .connected(let width, let height) = machine.state {
             params["display"] = .object(["width": .int(width), "height": .int(height)])
