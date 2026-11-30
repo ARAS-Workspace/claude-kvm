@@ -1,0 +1,59 @@
+Claude KVM Daemon
+
+Native VNC client daemon for Claude KVM, on macOS with Apple Silicon.
+Each entry is one release, versioned MAJOR.MINOR.PATCH.
+
+
+v2.0.0 - 2026-11-30
+-------------------
+
+TR:
+ - Yeni nesil. Daemon artık bir servis: hedef başına tek VNC bağlantısı
+   tutar ve bunu oturumlar arasında paylaştırır. Bir oturumun yeniden
+   başlaması bağlantıyı koparmaz.
+ - MCP sunucusu daemon'un içinde: claude-kvm-daemon mcp. Altı araç:
+   vnc_command, action_queue, status, reconnect, take_control, configure.
+ - Hedefler adlandırılmış profillerdir (profile add, set, list, show,
+   remove, test). Parola yankısız sorulur ve yalnızca sahibinin
+   okuyabildiği bir dosyada tutulur; komut satırında, ortam
+   değişkeninde ya da MCP yapılandırmasında yer almaz.
+ - Birden çok oturum aynı hedefi paylaşır: hepsi bakabilir, aynı anda
+   biri giriş gönderir; take_control denetimi devralır.
+ - Kopan bağlantı artan aralıklarla yeniden denenir; yanıt vermeyen
+   hedef on üç saniyede fark edilir.
+ - service install, servisi launchd ajanı olarak kurar: bir oturum
+   bağlanınca başlar, gerek kalmayınca çıkar.
+ - macOS hedefinde paste metni yazar; Apple'ın VNC sunucusu
+   yapıştırılan panoyu kabul etmez.
+ - Kaldırılanlar: stdin ve stdout üzerinden çalışan ilk nesil kip,
+   --host, --port, --username, --password seçenekleri ve VNC_*
+   değişkenleri.
+ - LibVNCClient ve OpenSSL, ARAS-Workspace/libvncserver sürümünden
+   statik olarak bağlanır; Homebrew'dan hiçbir kitaplık alınmaz.
+ - Lisans GPL-3.0-or-later.
+
+EN:
+ - A new generation. The daemon is now a service: it holds one VNC
+   connection per target and shares it between sessions. A session
+   that restarts does not drop the connection.
+ - The MCP server is part of the daemon: claude-kvm-daemon mcp. Six
+   tools: vnc_command, action_queue, status, reconnect, take_control,
+   configure.
+ - Targets are named profiles (profile add, set, list, show, remove,
+   test). A password is asked for without echo and kept in a file only
+   its owner can read; it is never on a command line, in an environment
+   variable or in an MCP configuration.
+ - Several sessions share one target: all can look, one at a time
+   sends input; take_control takes over.
+ - A lost connection is retried at growing intervals; a target that
+   stops answering is noticed in thirteen seconds.
+ - service install sets the service up as a launchd agent: it starts
+   when a session connects and exits when it is no longer needed.
+ - On a macOS target paste types the text; Apple's VNC server does not
+   accept a pasted clipboard.
+ - Removed: the first generation's mode over stdin and stdout, the
+   options --host, --port, --username and --password, and the VNC_*
+   variables.
+ - LibVNCClient and OpenSSL are linked statically from a release of
+   ARAS-Workspace/libvncserver; no library is taken from Homebrew.
+ - Licensed under GPL-3.0-or-later.
