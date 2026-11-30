@@ -31,6 +31,8 @@ async function mcp(env = { CLAUDE_KVM_PROFILE: 't' }) {
 // Before the service runs
 let a = await mcp();
 check('initialize without the service', a.client.getServerVersion()?.name === 'claude-kvm');
+const told = a.client.getInstructions() ?? '';
+check('the server says how its tools go together', told.includes('take_control only when the user') && told.includes('do not call reconnect in a loop') && told.length < 2500, `${told.length} characters`);
 let tools = (await a.client.listTools()).tools;
 check('six tools, none of the test-harness ones', tools.map((t) => t.name).join() === 'vnc_command,action_queue,status,reconnect,take_control,configure');
 let r = await a.call('status');

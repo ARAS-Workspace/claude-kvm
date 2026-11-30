@@ -48,6 +48,7 @@ export async function connect({ command, args = [], env = {}, timeoutMs = 30000 
   return {
     state,
     getServerVersion: () => initialized.serverInfo,
+    getInstructions: () => initialized.instructions,
     listTools: () => request('tools/list', {}),
     callTool: ({ name, arguments: input = {} }) => request('tools/call', { name, arguments: input }),
     close: async () => { child.stdin.end(); await exited; },

@@ -95,6 +95,19 @@ extension MCPSession {
         return Self.toolResult(id: client, [Self.text(lines.joined(separator: "\n"))])
     }
 
+    /// What a client is told when it initializes: the version agreed on, what
+    /// the server can do, and how its tools go together.
+    func initialize(_ params: JSONValue) -> JSONValue {
+        let requested = params["protocolVersion"]?.stringValue ?? ""
+        let negotiated = Self.supportedVersions.contains(requested) ? requested : Self.supportedVersions[0]
+        return [
+            "protocolVersion": .string(negotiated),
+            "capabilities": ["tools": ["listChanged": .bool(true)]],
+            "serverInfo": ["name": "claude-kvm", "version": .string(version)],
+            "instructions": .string(MCPInstructions.text)
+        ]
+    }
+
     /// The answer to every tool call of a session that names no profile.
     func noProfile(id: JSONValue) -> Effect {
         .toClient(Self.toolError(id: id, ProfileSelection.missingProfileMessage(name: nil, environment: environment)))

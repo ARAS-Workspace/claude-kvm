@@ -113,16 +113,6 @@ public struct MCPSession {
         return [.connect]
     }
 
-    private func initialize(_ params: JSONValue) -> JSONValue {
-        let requested = params["protocolVersion"]?.stringValue ?? ""
-        let negotiated = Self.supportedVersions.contains(requested) ? requested : Self.supportedVersions[0]
-        return [
-            "protocolVersion": .string(negotiated),
-            "capabilities": ["tools": ["listChanged": .bool(true)]],
-            "serverInfo": ["name": "claude-kvm", "version": .string(version)]
-        ]
-    }
-
     private mutating func callTool(id: JSONValue, _ params: JSONValue) -> [Effect] {
         let names = ["vnc_command", "action_queue", "status", "reconnect", "take_control", "configure"]
         guard let name = params["name"]?.stringValue, names.contains(name) else {
