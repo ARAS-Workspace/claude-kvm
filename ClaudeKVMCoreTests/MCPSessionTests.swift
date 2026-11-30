@@ -129,13 +129,23 @@ final class MCPSessionTests: MCPSessionTestCase {
         XCTAssertEqual(again?["method"], "attach")
     }
 
+    func testASessionThatNamesNoProfileNeverReachesTheService() {
+        session = MCPSession(version: "2.0.0", environment: [:])
+        _ = session.client(line: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#)
+        XCTAssertEqual(session.client(line: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), [])
+        let effects = call("status")
+        XCTAssertEqual(toService(effects).count, 0)
+        XCTAssertFalse(effects.contains(.connect))
+        let reply = toClient(effects).first
+        XCTAssertEqual(reply?["result"]?["isError"], .bool(true))
+        XCTAssertTrue(text(reply).contains("names no profile"))
+    }
+
     func testLegacyVariablesAreTurnedIntoTheCommand() {
         session = MCPSession(version: "2.0.0", environment: ["VNC_HOST": "192.168.64.7", "VNC_PASSWORD": "hunter2"])
-        XCTAssertEqual(session.profile, "default")
-        _ = call("status")
-        let attach = toService(answer(toService(session.serviceConnected()).first, [:])).first
-        let message = text(toClient(refuse(attach, "unknown_profile")).first)
-        XCTAssertTrue(message.contains("profile add default --host 192.168.64.7"))
+        let message = text(toClient(call("status")).first)
+        XCTAssertTrue(message.contains("profile add <name> --host 192.168.64.7"))
+        XCTAssertTrue(message.contains("set CLAUDE_KVM_PROFILE=<name>"))
         XCTAssertFalse(message.contains("hunter2"))
     }
 

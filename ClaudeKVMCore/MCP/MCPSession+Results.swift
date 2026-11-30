@@ -95,6 +95,11 @@ extension MCPSession {
         return Self.toolResult(id: client, [Self.text(lines.joined(separator: "\n"))])
     }
 
+    /// The answer to every tool call of a session that names no profile.
+    func noProfile(id: JSONValue) -> Effect {
+        .toClient(Self.toolError(id: id, ProfileSelection.missingProfileMessage(name: nil, environment: environment)))
+    }
+
     func statusText() -> String {
         var lines = ["profile: \(profile)", "state: \(status["state"]?.stringValue ?? "unknown")"]
         if let target = status["target"]?.stringValue { lines.insert("target: \(target)", at: 1) }

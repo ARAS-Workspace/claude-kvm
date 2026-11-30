@@ -65,7 +65,7 @@ public struct MCPSession {
     public init(version: String, environment: [String: String]) {
         self.version = version
         self.environment = environment
-        self.profile = ProfileSelection.name(in: environment)
+        self.profile = ProfileSelection.name(in: environment) ?? ""
     }
 
     /// The session's view of the display; nil until the target has connected.
@@ -105,7 +105,8 @@ public struct MCPSession {
     /// session, and the tool list can name the display.
     private mutating func initialized() -> [Effect] {
         clientInitialized = true
-        guard link == .down else { return [] }
+        // A session that names no profile has nothing to attach to.
+        guard link == .down, !profile.isEmpty else { return [] }
         link = .connecting
         return [.connect]
     }
@@ -125,6 +126,7 @@ public struct MCPSession {
         guard let name = params["name"]?.stringValue, names.contains(name) else {
             return [.toClient(Self.failure(id: id, code: -32602, "Unknown tool"))]
         }
+        guard !profile.isEmpty else { return [noProfile(id: id)] }
         let call = Call(id: id, name: name, arguments: params["arguments"] ?? .object([:]))
         switch link {
         case .ready:
