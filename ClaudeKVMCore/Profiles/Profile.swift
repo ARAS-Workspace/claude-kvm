@@ -120,6 +120,7 @@ public enum ProfileError: Error, Equatable, Sendable, CustomStringConvertible {
     case passwordFileNotAllowed(String)
     case unreadable(path: String, reason: String)
     case noPassword(String)
+    case keychain(profile: String, reason: String)
 
     public var description: String {
         switch self {
@@ -137,6 +138,8 @@ public enum ProfileError: Error, Equatable, Sendable, CustomStringConvertible {
             "\(path): \(reason)"
         case .noPassword(let name):
             "There is no password stored for profile '\(name)'."
+        case .keychain(let profile, let reason):
+            "The password of profile '\(profile)' could not be used: \(reason)."
         }
     }
 }

@@ -10,7 +10,7 @@ struct ProfileCommand: ParsableCommand {
         discussion: """
             A profile names a target: host, port, username and how to treat it.
             Its password is asked for at the terminal, or read from standard input
-            with --password-stdin, and kept in a file only you can read. It is
+            with --password-stdin, and kept in your login keychain. It is
             never given on the command line, and never printed.
             """,
         subcommands: [Add.self, Set.self, List.self, Show.self, Remove.self, Test.self]
@@ -28,8 +28,11 @@ struct ProfileLocation: ParsableArguments {
         try ProfileStore(url: url, allowsPasswordFile: profiles != nil)
     }
 
-    var passwords: PasswordDirectory {
-        PasswordDirectory(directory: PasswordDirectory.beside(profiles: url), allowsPasswordFile: profiles != nil)
+    /// The user's profiles keep their passwords in the keychain; the test
+    /// mode keeps them in files beside the profiles file it was given.
+    var passwords: any PasswordStore {
+        guard profiles != nil else { return KeychainPasswords() }
+        return PasswordDirectory(directory: PasswordDirectory.beside(profiles: url), allowsPasswordFile: true)
     }
 }
 

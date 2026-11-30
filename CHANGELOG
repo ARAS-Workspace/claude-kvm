@@ -14,9 +14,9 @@ TR:
  - MCP sunucusu daemon'un içinde: claude-kvm-daemon mcp. Altı araç:
    vnc_command, action_queue, status, reconnect, take_control, configure.
  - Hedefler adlandırılmış profillerdir (profile add, set, list, show,
-   remove, test). Parola yankısız sorulur ve yalnızca sahibinin
-   okuyabildiği bir dosyada tutulur; komut satırında, ortam
-   değişkeninde ya da MCP yapılandırmasında yer almaz.
+   remove, test). Parola yankısız sorulur ve oturum anahtar zincirinde
+   tutulur; komut satırında, ortam değişkeninde ya da MCP
+   yapılandırmasında yer almaz.
  - Birden çok oturum aynı hedefi paylaşır: hepsi bakabilir, aynı anda
    biri giriş gönderir; take_control denetimi devralır.
  - Kopan bağlantı artan aralıklarla yeniden denenir; yanıt vermeyen
@@ -40,9 +40,9 @@ EN:
    tools: vnc_command, action_queue, status, reconnect, take_control,
    configure.
  - Targets are named profiles (profile add, set, list, show, remove,
-   test). A password is asked for without echo and kept in a file only
-   its owner can read; it is never on a command line, in an environment
-   variable or in an MCP configuration.
+   test). A password is asked for without echo and kept in the login
+   keychain; it is never on a command line, in an environment variable
+   or in an MCP configuration.
  - Several sessions share one target: all can look, one at a time
    sends input; take_control takes over.
  - A lost connection is retried at growing intervals; a target that

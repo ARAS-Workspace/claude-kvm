@@ -13,9 +13,9 @@ struct Serve: ParsableCommand {
 
             With --profiles the service runs in the foreground test mode: it reads
             that file instead of the user's profiles, and its profiles may name a
-            password_file. Without it the profiles are the user's. Passwords are
-            kept in the passwords directory beside the profiles file, one file
-            per profile that only its owner can read.
+            password_file, or keep its password in a file beside it. Without it
+            the profiles are the user's, and their passwords are in the login
+            keychain, where profile add stored them.
 
             The service connects to a profile's target when a session attaches,
             reconnects for as long as one is attached, and closes the connection
@@ -85,9 +85,9 @@ struct Serve: ParsableCommand {
         }
         let server = try SocketServer(listener: listener, core: core, log: log)
         server.idleExit = (idleExit ?? (launchd ? ServiceAgent.idleExit : nil)).map { IdleExit(after: $0) }
-        let passwords = PasswordDirectory(
-            directory: PasswordDirectory.beside(profiles: profilesURL), allowsPasswordFile: testMode
-        )
+        let passwords: any PasswordSource = testMode
+            ? PasswordDirectory(directory: PasswordDirectory.beside(profiles: profilesURL), allowsPasswordFile: true)
+            : KeychainPasswords()
         let runner = ConnectionRunner(server: server, passwords: passwords, verbose: tracing, log: log)
         server.onActions = { actions, service in runner.run(actions, service: service) }
         server.onJobs = { jobs in runner.execute(jobs) }

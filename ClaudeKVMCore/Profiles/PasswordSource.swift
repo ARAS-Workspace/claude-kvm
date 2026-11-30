@@ -6,6 +6,15 @@ public protocol PasswordSource: Sendable {
     func password(for name: String, profile: Profile) throws -> String?
 }
 
+/// A place passwords are kept in: read, and also stored and forgotten.
+public protocol PasswordStore: PasswordSource {
+    func hasPassword(for name: String) -> Bool
+    /// Stores `password` for the profile `name`, replacing the one it had.
+    func set(_ password: String, for name: String) throws
+    /// Forgets the password of `name`; nothing happens when it had none.
+    func remove(for name: String) throws
+}
+
 /// A password kept in a file: its first line, and only if nobody but the
 /// owner can read the file.
 public struct FilePasswordSource: PasswordSource {
@@ -35,11 +44,11 @@ public struct FilePasswordSource: PasswordSource {
     }
 }
 
-/// The passwords of the service: one file per profile, named after it, in a
-/// directory beside the profiles file. Files have mode 0600, the directory
-/// 0700. A password is never written anywhere else: not into the profiles
-/// file, not on a command line, not into the environment or a log.
-public struct PasswordDirectory: PasswordSource, Equatable {
+/// The passwords of the foreground test mode: one file per profile, named
+/// after it, in a directory beside the profiles file the mode was given.
+/// Files have mode 0600, the directory 0700. The user's own profiles keep
+/// their passwords in the keychain instead; see `KeychainPasswords`.
+public struct PasswordDirectory: PasswordStore, Equatable {
     public let directory: URL
     /// True only in the foreground test mode, where a profile may name a
     /// `password_file` of its own instead.
