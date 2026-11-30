@@ -56,6 +56,8 @@ public struct VNCConfiguration {
     public var samplesPerPixel: Int32 = 3
     public var bytesPerPixel: Int32 = 4
     public var connectTimeout: Int = 0
+    /// Seconds one read from the target may take. LibVNC's own default is to wait for ever.
+    public var readTimeout: Int = 10
     public var messageLoopInterval: UInt32 = 500
 
     public init(host: String = "127.0.0.1", port: Int = 5900, username: String? = nil, password: String? = nil) {

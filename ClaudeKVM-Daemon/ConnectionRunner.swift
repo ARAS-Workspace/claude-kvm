@@ -10,7 +10,8 @@ final class ConnectionRunner: @unchecked Sendable {
         var executor: TargetExecutor?
         /// The last request handed to this target; the next one runs after it.
         var tail: Task<Void, Never>?
-        /// Counts attempts, so the result of one that was overtaken is dropped.
+        /// The attempt this target waits for or was connected by, so the
+        /// result of one that was overtaken is dropped.
         var attempt = 0
         var retryTimer: DispatchSourceTimer?
         var idleTimer: DispatchSourceTimer?
@@ -22,6 +23,10 @@ final class ConnectionRunner: @unchecked Sendable {
     private let verbose: Bool
     private let lock = NSLock()
     private var targets: [String: Target] = [:]
+    /// Numbers every attempt of the runner. A target that is closed and opened
+    /// again starts no count of its own, so an attempt of its earlier life can
+    /// never be taken for the current one.
+    private var lastAttempt = 0
     /// The requests that are running or waiting their turn, by job.
     private var running: [UInt64: Task<Void, Never>] = [:]
 
@@ -110,33 +115,51 @@ final class ConnectionRunner: @unchecked Sendable {
 
     private func connect(_ target: String, name: String, profile: Profile) {
         let attempt = lock.withLock { () -> Int in
-            targets[target, default: Target()].attempt += 1
-            return targets[target]?.attempt ?? 0
+            lastAttempt += 1
+            targets[target, default: Target()].attempt = lastAttempt
+            return lastAttempt
         }
         Task.detached { [self] in
             let outcome = await TargetConnection.open(
                 name: name, profile: profile, passwords: passwords, verbose: verbose
             )
-            let current = lock.withLock { targets[target]?.attempt == attempt }
-            guard current else {
-                if case .success(let bridge) = outcome { bridge.disconnect() }
-                return
-            }
             switch outcome {
             case .success(let bridge):
                 let (width, height) = (bridge.framebufferWidth, bridge.framebufferHeight)
-                adopt(bridge, for: target, attempt: attempt)
+                // Kept only if this attempt is still the one the target waits for.
+                guard adopt(bridge, for: target, attempt: attempt) else {
+                    bridge.disconnect()
+                    return
+                }
+                // The target may have gone between the handshake and now, before
+                // anyone listened for the loss: that is a failed attempt.
+                guard bridge.connectionState.isConnected, width > 0, height > 0 else {
+                    guard forget(bridgeOf: target, attempt: attempt) else { return }
+                    bridge.disconnect()
+                    log("\(target): connect failed (\(ConnectFailure.lost.code))")
+                    server.post { $0.connectFailed(target: target, .lost) }
+                    return
+                }
                 log("\(target): connected (\(width)×\(height))")
                 server.post { $0.connectSucceeded(target: target, width: width, height: height) }
+                // A loss reported while the success was on its way arrived first
+                // and was ignored; said again, it arrives after.
+                if !bridge.connectionState.isConnected {
+                    _ = forget(bridgeOf: target, attempt: attempt)
+                    server.post { $0.connectionLost(target: target) }
+                }
             case .failure(let failure):
-                log("\(target): connect failed (\(failure.code))")
+                guard lock.withLock({ targets[target]?.attempt == attempt }) else { return }
+                log("\(target): connect failed (\(failure.code)\(failure.detail.map { ": \($0)" } ?? ""))")
                 server.post { $0.connectFailed(target: target, failure) }
             }
         }
     }
 
-    /// Keeps the bridge and listens for what it reports from now on.
-    private func adopt(_ bridge: VNCBridge, for target: String, attempt: Int) {
+    /// Keeps the bridge and listens for what it reports from now on. False,
+    /// and nothing is kept, when the attempt has been overtaken or the target
+    /// closed: the check and the keeping are one step.
+    private func adopt(_ bridge: VNCBridge, for target: String, attempt: Int) -> Bool {
         bridge.onConnectionLost = { [weak self] in
             guard let self else { return }
             if forget(bridgeOf: target, attempt: attempt) {
@@ -147,9 +170,11 @@ final class ConnectionRunner: @unchecked Sendable {
         bridge.onFramebufferResize = { [weak self] width, height in
             self?.server.post { $0.displayChanged(target: target, width: width, height: height) }
         }
-        lock.withLock {
+        return lock.withLock {
+            guard targets[target]?.attempt == attempt else { return false }
             targets[target]?.bridge = bridge
             targets[target]?.executor = TargetExecutor(bridge: bridge)
+            return true
         }
     }
 

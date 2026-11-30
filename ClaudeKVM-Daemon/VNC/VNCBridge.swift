@@ -115,6 +115,11 @@ final class VNCBridge: @unchecked Sendable {
         if config.connectTimeout > 0 {
             newClient.pointee.connectTimeout = UInt32(config.connectTimeout)
         }
+        // LibVNC waits for ever on a read unless told otherwise. A target that
+        // accepts the connection and then says nothing, or stops in the middle
+        // of a message, must fail the read instead: the handshake, the message
+        // queue and everything that waits on it would hang with it.
+        newClient.pointee.readTimeout = UInt32(config.readTimeout)
 
         // rfbInitClient calls rfbClientCleanup internally on failure — do NOT double-free.
         // The client is published only after the handshake succeeds, so commands
@@ -136,6 +141,11 @@ final class VNCBridge: @unchecked Sendable {
         // Callers are told the connection is up only once there is a picture to show.
         if !(await waitForFullFrame(timeout: 5)) {
             log("No full frame within 5s — continuing with a partial framebuffer")
+        }
+        // The target may have gone while the first frame was awaited. Nobody
+        // listens for the loss yet, so it is reported here, as a failed attempt.
+        guard isRunning.withLock({ $0 }) else {
+            throw VNCError.messageLoopFailed
         }
     }
 
