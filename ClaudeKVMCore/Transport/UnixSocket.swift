@@ -108,17 +108,32 @@ public enum UnixSocket {
         setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     }
 
+    /// The time `limitWrites` set on `descriptor`, nil when its writes wait without a limit.
+    static func writeLimit(of descriptor: Int32) -> TimeInterval? {
+        var timeout = timeval()
+        var size = socklen_t(MemoryLayout<timeval>.size)
+        guard getsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, &size) == 0 else { return nil }
+        let seconds = TimeInterval(timeout.tv_sec) + TimeInterval(timeout.tv_usec) / 1_000_000
+        return seconds > 0 ? seconds : nil
+    }
+
     /// Writes all of `text` and a newline. False when the peer is gone, or has
     /// taken nothing for as long as `limitWrites` allows.
     @discardableResult
     public static func writeLine(_ descriptor: Int32, _ text: String) -> Bool {
         let bytes = Array((text + "\n").utf8)
+        let limit = writeLimit(of: descriptor)
         var sent = 0
         while sent < bytes.count {
+            let asked = bytes.count - sent
+            let began = ProcessInfo.processInfo.systemUptime
             let count = bytes[sent...].withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
             if count < 0, errno == EINTR { continue }
             guard count > 0 else { return false }
             sent += count
+            // A write whose time ran out hands back what the peer took before it stopped, not an error:
+            // writing the rest would wait the whole time once more on a peer already known to take nothing.
+            if let limit, count < asked, ProcessInfo.processInfo.systemUptime - began >= limit * 0.9 { return false }
         }
         return true
     }

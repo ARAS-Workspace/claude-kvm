@@ -54,6 +54,12 @@ export const mutations = [
     unit: ['SocketServerTests/testAClientThatStopsReadingIsDroppedAndTheOthersAreServed'],
   },
   {
+    id: 'write-limit-once',
+    guards: 'a session that takes nothing is given up on after the write limit, not after twice the limit',
+    edits: [{ file: 'ClaudeKVMCore/Transport/UnixSocket.swift', find: 'if let limit, count < asked, ProcessInfo.processInfo.systemUptime - began >= limit * 0.9 { return false }', replace: '_ = (limit, asked, began)' }],
+    unit: ['SocketServerTests/testAPeerThatTakesNothingIsGivenUpOnAfterTheLimitNotTwiceTheLimit'],
+  },
+  {
     id: 'gesture-of-several-inputs',
     guards: 'control moves when the last of a session\'s inputs has finished, not the first',
     edits: [{ file: 'ClaudeKVMCore/Connection/ControlArbiter.swift',

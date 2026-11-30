@@ -186,4 +186,42 @@ final class SocketServerTests: XCTestCase {
         XCTAssertEqual(other.call("hello", ["protocol": .int(2)])["result"]?["version"], "2.0.0")
         XCTAssertLessThan(Date().timeIntervalSince(started), 3, "one client that does not read holds nobody up")
     }
+
+    // MARK: - The write limit itself
+
+    private func pair() throws -> (near: Int32, far: Int32) {
+        var ends: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { throw POSIXError(.EIO) }
+        return (ends[0], ends[1])
+    }
+
+    func testAPeerThatTakesNothingIsGivenUpOnAfterTheLimitNotTwiceTheLimit() throws {
+        let (near, far) = try pair()
+        defer { close(near); close(far) }
+        UnixSocket.ignoreBrokenPipe(near)
+        UnixSocket.limitWrites(near, to: 1)
+        // Far more than the socket holds: the first write fills the buffer, then waits on a peer that never reads.
+        let started = Date()
+        XCTAssertFalse(UnixSocket.writeLine(near, String(repeating: "x", count: 4_000_000)))
+        let took = Date().timeIntervalSince(started)
+        XCTAssertGreaterThan(took, 0.8, "the limit was waited for")
+        XCTAssertLessThan(took, 1.6, "and waited for once")
+    }
+
+    func testAPeerThatReadsSlowlyIsNotGivenUpOn() throws {
+        let (near, far) = try pair()
+        defer { close(near) }
+        UnixSocket.ignoreBrokenPipe(near)
+        UnixSocket.limitWrites(near, to: 0.5)
+        // It takes a little every 20 ms: the whole line needs longer than the limit, no single wait does.
+        let reader = Thread {
+            var chunk = [UInt8](repeating: 0, count: 65536)
+            while read(far, &chunk, chunk.count) > 0 { usleep(20000) }
+            close(far)
+        }
+        reader.start()
+        let started = Date()
+        XCTAssertTrue(UnixSocket.writeLine(near, String(repeating: "x", count: 400_000)))
+        XCTAssertGreaterThan(Date().timeIntervalSince(started), 0.5, "the line took longer than the limit to pass")
+    }
 }
