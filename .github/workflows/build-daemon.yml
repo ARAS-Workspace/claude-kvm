@@ -1,0 +1,113 @@
+name: Claude KVM Daemon - Build Validation
+
+on:
+  push:
+    branches: [ "daemon-tool" ]
+
+permissions: {}
+
+# A newer push to the branch cancels the run still going
+concurrency:
+  group: build-daemon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unsigned Build & Tests (xcode-27)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show the toolchain
+        run: sw_vers && xcodebuild -version && swift --version && node --version
+
+      # LibVNCClient and its OpenSSL come from Libraries/LibVNCClientKit, a release of the fork its SOURCE names
+      - name: Verify LibVNCClientKit checksum
+        run: |
+          cat Libraries/LibVNCClientKit/SOURCE
+          (cd Libraries/LibVNCClientKit && shasum -a 256 -c CHECKSUM.sha256)
+
+      - name: Install XcodeGen and SwiftLint
+        run: brew install xcodegen swiftlint
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: SwiftLint
+        run: swiftlint lint --strict --quiet
+
+      - name: Test (unsigned)
+        # project.yml makes a Swift warning in the daemon or its tests an error. The whole output goes to
+        # build/test.log as well, and the results to build/tests.xcresult
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test \
+            -project Claude-KVM-Daemon.xcodeproj \
+            -scheme claude-kvm-daemon \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build/test \
+            -resultBundlePath build/tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/test.log | xcpretty --color
+
+      - name: Build Release (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Claude-KVM-Daemon.xcodeproj \
+            -scheme claude-kvm-daemon \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build/release \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/release.log | xcpretty --color
+
+      - name: Check the binary
+        # The binary must be the tree's own version, for arm64, and carry nothing of the machine that built it:
+        # no library outside the system, no Homebrew path.
+        run: |
+          set -euo pipefail
+          binary=build/release/Build/Products/Release/claude-kvm-daemon
+          [ -x "$binary" ] || { echo "::error::$binary is missing"; exit 1; }
+          file "$binary"
+          [ "$(lipo -archs "$binary")" = "arm64" ] || { echo "::error::$binary is not arm64 only"; exit 1; }
+
+          tree=$(grep -m1 -E '^ +MARKETING_VERSION:' project.yml | sed -E 's/^ +MARKETING_VERSION: *"?([^"]*)"? *$/\1/')
+          [[ "$tree" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::MARKETING_VERSION in project.yml is '$tree'"; exit 1; }
+          said=$("$binary" --version)
+          [ "$said" = "$tree" ] || { echo "::error::--version says '$said' but project.yml says '$tree'"; exit 1; }
+
+          if otool -L "$binary" | tail -n +2 | grep -v -E '^\s+(/usr/lib/|/System/Library/)'; then
+            echo "::error::the binary links a library outside the system"; exit 1
+          fi
+          if strings -a "$binary" | grep -E '/opt/homebrew|/usr/local/(Cellar|opt)'; then
+            echo "::error::the binary carries a Homebrew path"; exit 1
+          fi
+          echo "claude-kvm-daemon $said, arm64, system libraries only"
+
+      - name: End-to-end tests
+        # Six suites drive the built daemon over its socket and its MCP streams, against a VNC server they fake on
+        # 127.0.0.1. Nothing outside this machine is reached.
+        run: |
+          set -o pipefail
+          Tests/EndToEnd/run.sh build/release/Build/Products/Release/claude-kvm-daemon 2>&1 | tee build/end-to-end.log
+
+      - name: Keep the output of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-daemon-output
+          path: |
+            build/test.log
+            build/release.log
+            build/end-to-end.log
+            build/tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
