@@ -80,14 +80,13 @@ The command line of the daemon. A Swift package, compiled into the binary.
 
 | Component             | Version                   | License                    | SPDX                                |
 |-----------------------|---------------------------|----------------------------|-------------------------------------|
-| swift-argument-parser | 1.x, resolved at build    | Apache License 2.0 with    | Apache-2.0 WITH Swift-exception     |
-|                       | time (project.yml: from   | Runtime Library Exception  |                                     |
-|                       | 1.3.0)                    |                            |                                     |
+| swift-argument-parser | 1.8.2 (project.yml:       | Apache License 2.0 with    | Apache-2.0 WITH Swift-exception     |
+|                       | exactVersion)             | Runtime Library Exception  |                                     |
 
 Copyright (c) Apple Inc. and the Swift project authors
 https://github.com/apple/swift-argument-parser
 
-Its licence text: https://github.com/apple/swift-argument-parser/blob/main/LICENSE.txt
+Its licence text: https://github.com/apple/swift-argument-parser/blob/1.8.2/LICENSE.txt
 
 ================================================================================
 SYSTEM LIBRARIES

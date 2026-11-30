@@ -20,7 +20,12 @@ TR:
  - Birden çok oturum aynı hedefi paylaşır: hepsi bakabilir, aynı anda
    biri giriş gönderir; take_control denetimi devralır.
  - Kopan bağlantı artan aralıklarla yeniden denenir; yanıt vermeyen
-   hedef on üç saniyede fark edilir.
+   hedef en geç on üç saniyede fark edilir. Bağlantıyı kabul edip susan
+   ya da bir iletinin ortasında duran hedef, profilin bağlanma süresi
+   dolunca kopmuş sayılır.
+ - Oturum başında sunucu ajana araçların birlikte nasıl kullanılacağını
+   söyler: neyin kullanıcıya bırakılacağını ve başka bir oturumdan
+   denetimin ne zaman alınacağını.
  - service install, servisi launchd ajanı olarak kurar: bir oturum
    bağlanınca başlar, gerek kalmayınca çıkar. service log günlüğünü
    gösterir ya da izler.
@@ -47,7 +52,12 @@ EN:
  - Several sessions share one target: all can look, one at a time
    sends input; take_control takes over.
  - A lost connection is retried at growing intervals; a target that
-   stops answering is noticed in thirteen seconds.
+   stops answering is noticed within thirteen seconds. One that accepts
+   the connection and says nothing, or stops in the middle of a
+   message, is taken for lost when the profile's connect time is up.
+ - When a session starts, the server tells the agent how the tools go
+   together: what to leave to the user, and when to take control from
+   another session.
  - service install sets the service up as a launchd agent: it starts
    when a session connects and exits when it is no longer needed.
    service log shows its log, or follows it.
