@@ -40,4 +40,16 @@ public enum ServiceLog {
     public static func tailArguments(path: String, lines: Int, follow: Bool) -> [String] {
         ["-n", String(max(1, lines))] + (follow ? ["-F"] : []) + [path]
     }
+
+    /// Makes this thread take every signal again, with the default action for
+    /// the ones a terminal sends. A command runs on a thread of the runtime's
+    /// pool, where signals are blocked, and a program started with `exec`
+    /// inherits that mask: without this, the `tail` that takes this process's
+    /// place could not be stopped with Ctrl-C.
+    public static func unblockSignals() {
+        var none = sigset_t()
+        sigemptyset(&none)
+        pthread_sigmask(SIG_SETMASK, &none, nil)
+        for number in [SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGPIPE] { signal(number, SIG_DFL) }
+    }
 }

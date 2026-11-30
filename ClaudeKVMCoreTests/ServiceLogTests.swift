@@ -58,4 +58,30 @@ final class ServiceLogTests: XCTestCase {
         )
         XCTAssertEqual(ServiceLog.tailArguments(path: "p", lines: 0, follow: false).prefix(2), ["-n", "1"])
     }
+
+    func testSignalsAreUnblockedBeforeAnotherProgramTakesOver() {
+        // On a thread of its own, so the mask of the test runner's thread is left as it is.
+        let done = expectation(description: "checked")
+        var blockedBefore = false
+        var blockedAfter = true
+        let thread = Thread {
+            var blocked = sigset_t()
+            sigemptyset(&blocked)
+            sigaddset(&blocked, SIGINT)
+            sigaddset(&blocked, SIGTERM)
+            pthread_sigmask(SIG_BLOCK, &blocked, nil)
+            var current = sigset_t()
+            pthread_sigmask(SIG_BLOCK, nil, &current)
+            blockedBefore = sigismember(&current, SIGINT) == 1 && sigismember(&current, SIGTERM) == 1
+
+            ServiceLog.unblockSignals()
+            pthread_sigmask(SIG_BLOCK, nil, &current)
+            blockedAfter = sigismember(&current, SIGINT) == 1 || sigismember(&current, SIGTERM) == 1
+            done.fulfill()
+        }
+        thread.start()
+        wait(for: [done], timeout: 5)
+        XCTAssertTrue(blockedBefore, "the trial did block them first")
+        XCTAssertFalse(blockedAfter, "a program started after this can be stopped with Ctrl-C")
+    }
 }

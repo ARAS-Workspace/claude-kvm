@@ -204,6 +204,7 @@ extension ServiceCommand {
             let arguments = [tail] + ServiceLog.tailArguments(path: path, lines: lines, follow: follow)
             var pointers: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
             pointers.append(nil)
+            ServiceLog.unblockSignals()
             execv(tail, &pointers)
             throw CommandFailure("tail could not be started: \(String(cString: strerror(errno)))")
         }
