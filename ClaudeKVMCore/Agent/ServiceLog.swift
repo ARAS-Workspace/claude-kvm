@@ -2,7 +2,8 @@ import Foundation
 
 /// The log of the installed service: launchd appends the service's standard
 /// error to one file and nothing else ever shortens it. The service trims it
-/// when it starts, which is often, since it exits whenever nothing needs it.
+/// when it starts and, since sessions can keep it running for days, every
+/// hour while it runs. `service log --clear` empties it.
 public enum ServiceLog {
     /// Size above which the log is trimmed, in bytes.
     public static let limit = 1_048_576
@@ -33,6 +34,30 @@ public enum ServiceLog {
         } catch {
             return false
         }
+    }
+
+    /// Trims the log every `interval` for as long as the timer returned is
+    /// kept: a service its sessions keep running never starts again, and its
+    /// log would otherwise grow without end. A line the service writes while
+    /// the content is being replaced can be lost.
+    public static func keepTrimmed(
+        at url: URL, every interval: TimeInterval = 3600, limit: Int = ServiceLog.limit
+    ) -> DispatchSourceTimer {
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "claude-kvm.service-log"))
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { trim(at: url, limit: limit) }
+        timer.resume()
+        return timer
+    }
+
+    /// Empties the file at `url` in place, for the reason `trim` keeps the
+    /// file: the service goes on writing to it. False when there is no log,
+    /// or it cannot be written.
+    @discardableResult
+    public static func clear(at url: URL) -> Bool {
+        guard let handle = try? FileHandle(forWritingTo: url) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.truncate(atOffset: 0)) != nil
     }
 
     /// The arguments `tail` is run with to show, and to follow, the log. -F

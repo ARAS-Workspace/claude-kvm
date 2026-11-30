@@ -47,6 +47,55 @@ final class ServiceLogTests: XCTestCase {
         XCTAssertFalse(ServiceLog.trim(at: url, limit: 2000), "within the limit now")
     }
 
+    func testClearEmptiesTheLogAndKeepsTheFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ckvm-log-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try lines(100).write(to: url)
+        let before = try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? Int
+        // The running service, writing as launchd has it write: appending to the file it opened.
+        let descriptor = open(url.path, O_WRONLY | O_APPEND)
+        XCTAssertGreaterThanOrEqual(descriptor, 0)
+        defer { close(descriptor) }
+
+        XCTAssertTrue(ServiceLog.clear(at: url))
+        XCTAssertEqual(try Data(contentsOf: url).count, 0)
+        XCTAssertEqual(write(descriptor, "after\n", 6), 6)
+
+        let after = try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? Int
+        XCTAssertEqual(before, after, "the file the service holds open is still the file")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertEqual(text, "after\n", "and what it writes next is all there is")
+    }
+
+    func testClearingALogThatIsNotThereSaysSo() {
+        XCTAssertFalse(ServiceLog.clear(at: URL(fileURLWithPath: "/nonexistent/claude-kvm/daemon.log")))
+    }
+
+    func testARunningServiceTrimsItsLogAgainAndAgain() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ckvm-log-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try lines(1000).write(to: url)
+        let size = { (try? Data(contentsOf: url).count) ?? -1 }
+        let wait = { (done: () -> Bool) in
+            let deadline = Date().addingTimeInterval(3)
+            while !done(), Date() < deadline { usleep(20000) }
+        }
+
+        let timer = ServiceLog.keepTrimmed(at: url, every: 0.1, limit: 2000)
+        defer { timer.cancel() }
+        XCTAssertGreaterThan(size(), 2000, "nothing is trimmed before the first interval")
+        wait { size() <= 2000 }
+        XCTAssertLessThanOrEqual(size(), 2000, "trimmed after one interval")
+
+        // The log grows past the limit a second time, as it does in a service that never restarts.
+        let handle = try XCTUnwrap(FileHandle(forWritingAtPath: url.path))
+        try handle.seekToEnd()
+        try handle.write(contentsOf: lines(1000))
+        try handle.close()
+        wait { size() <= 2000 }
+        XCTAssertLessThanOrEqual(size(), 2000, "and again when it has grown again")
+    }
+
     func testAMissingLogIsNotAnError() {
         XCTAssertFalse(ServiceLog.trim(at: URL(fileURLWithPath: "/nonexistent/ckvm.log")))
     }

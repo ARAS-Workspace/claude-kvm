@@ -173,6 +173,11 @@ extension ServiceCommand {
                 and time. This shows the end of that file; with --follow it
                 stays and shows what is added, until Ctrl-C.
 
+                The service keeps the file from growing: past one megabyte it
+                keeps the newer half, when it starts and every hour while it
+                runs. --clear empties it now; the service may be running, and
+                goes on writing to it.
+
                 A password is never written to the log. For every VNC handshake,
                 run the service in a terminal instead: serve --trace.
                 """
@@ -183,6 +188,9 @@ extension ServiceCommand {
 
         @Option(name: [.customShort("n"), .long], help: "How many of the last lines to show.")
         var lines = ServiceLog.defaultLines
+
+        @Flag(name: .long, help: "Empty the log. With --follow, then show what is written from now on.")
+        var clear = false
 
         func validate() throws {
             if lines < 1 { throw ValidationError("--lines must be at least 1.") }
@@ -198,6 +206,15 @@ extension ServiceCommand {
                     : "The service is not installed, and has left no log."
                 FileHandle.standardError.write(Data("\(reason)\n  \(path)\n".utf8))
                 throw ExitCode.failure
+            }
+            if clear {
+                guard ServiceLog.clear(at: agent.logURL) else {
+                    throw CommandFailure("The log could not be emptied: \(path)")
+                }
+                guard follow else {
+                    print("The log is empty.")
+                    return
+                }
             }
             // tail takes this process's place, so Ctrl-C ends it as it would any tail.
             let tail = "/usr/bin/tail"

@@ -66,6 +66,18 @@ export const mutations = [
     suite: 'serve-vnc-check',
   },
   {
+    id: 'log-trimmed-while-running',
+    guards: 'a service that never restarts keeps trimming its log',
+    edits: [{ file: 'ClaudeKVMCore/Agent/ServiceLog.swift', find: 'timer.schedule(deadline: .now() + interval, repeating: interval)', replace: 'timer.schedule(deadline: .now() + interval, repeating: .never)' }],
+    unit: ['ServiceLogTests/testARunningServiceTrimsItsLogAgainAndAgain'],
+  },
+  {
+    id: 'clear-keeps-the-file',
+    guards: 'emptying the log keeps the file the running service writes to',
+    edits: [{ file: 'ClaudeKVMCore/Agent/ServiceLog.swift', find: 'return (try? handle.truncate(atOffset: 0)) != nil', replace: 'return (try? FileManager.default.removeItem(at: url)) != nil' }],
+    unit: ['ServiceLogTests/testClearEmptiesTheLogAndKeepsTheFile'],
+  },
+  {
     id: 'gesture-of-several-inputs',
     guards: 'control moves when the last of a session\'s inputs has finished, not the first',
     edits: [{ file: 'ClaudeKVMCore/Connection/ControlArbiter.swift',

@@ -73,6 +73,8 @@ struct Serve: ParsableCommand {
         let (logging, tracing) = (log || trace, trace)
         // Started by launchd, standard error is the service's log file.
         if launchd { ServiceLog.trim(at: ServiceAgent().logURL) }
+        let logUpkeep = launchd ? ServiceLog.keepTrimmed(at: ServiceAgent().logURL) : nil
+        defer { logUpkeep?.cancel() }
         let clock = Self.clock(dated: launchd)
         let log: (String) -> Void = { message in
             guard logging else { return }
