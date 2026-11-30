@@ -106,7 +106,16 @@ enum PasswordPrompt {
 
 extension ProfileCommand {
     struct Add: ParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Create a profile and store its password.")
+        static let configuration = CommandConfiguration(
+            abstract: "Create a profile and store its password.",
+            discussion: """
+                Asks for the password without echo and stores it in your login
+                keychain. With --no-password none is asked for; with
+                --password-stdin it is read from standard input.
+
+                  claude-kvm-daemon profile add office-mac --host 192.168.1.20 --username me
+                """
+        )
 
         @Argument(help: "Name of the profile.")
         var name: String
@@ -140,7 +149,18 @@ extension ProfileCommand {
     }
 
     struct Set: ParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Change a profile, or its password.")
+        static let configuration = CommandConfiguration(
+            abstract: "Change a profile, or its password.",
+            discussion: """
+                Changes the fields given and leaves the rest. A running service
+                takes the change the next time a session connects: the idle time
+                and the control time at once, the rest with the next connection
+                to the target.
+
+                  claude-kvm-daemon profile set office-mac --password
+                  claude-kvm-daemon profile set office-mac --max-dimension 1600
+                """
+        )
 
         @Argument(help: "Name of the profile.")
         var name: String
@@ -237,7 +257,12 @@ extension ProfileCommand {
 
     struct Test: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Connect to a profile's target once and say what happened."
+            abstract: "Connect to a profile's target once and say what happened.",
+            discussion: """
+                Reports the size of the display, or why the target could not be
+                reached. It connects from this terminal, so it uses the terminal's
+                own Local Network permission, not the service's.
+                """
         )
 
         @Argument(help: "Name of the profile.")

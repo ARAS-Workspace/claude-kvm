@@ -58,7 +58,13 @@ struct ServiceCommand: ParsableCommand {
 extension ServiceCommand {
     struct Install: ParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Install the agent, or install it again with this program."
+            abstract: "Install the agent, or install it again with this program.",
+            discussion: """
+                Copies this program to bin beside your profiles, writes the launchd
+                agent and loads it. From then on the service starts when a session
+                connects and exits when nothing needs it. Run it again after an
+                update, so that the service runs the new version.
+                """
         )
 
         func run() throws {
@@ -114,7 +120,12 @@ extension ServiceCommand {
 
     struct Uninstall: ParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Stop the service and remove the agent. Profiles and passwords stay."
+            abstract: "Stop the service and remove the agent. Profiles and passwords stay.",
+            discussion: """
+                Removes the agent and the copy of the program it ran. Profiles do
+                not depend on the service: they and their passwords stay, for the
+                next install or for serve. Remove those with profile remove.
+                """
         )
 
         func run() throws {
@@ -129,6 +140,7 @@ extension ServiceCommand {
             try? files.removeItem(at: agent.programURL)
             unlink(agent.socketURL.path)
             print(installed ? "The service is removed." : "The service was not installed.")
+            print("Profiles and their passwords are kept; remove them with: claude-kvm-daemon profile remove <name>")
         }
     }
 

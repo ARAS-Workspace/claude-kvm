@@ -10,16 +10,25 @@ struct MCPCommand: ParsableCommand {
         commandName: "mcp",
         abstract: "Run the MCP server of one session (stdin and stdout).",
         discussion: """
-            The profile is named by CLAUDE_KVM_PROFILE; without it the profile is
-            "default". The service must be running (claude-kvm-daemon serve).
+            Your MCP client starts this, one for each session; you do not run it
+            yourself. It speaks MCP on standard input and output, connects to the
+            service's socket and never to the network, and holds no password.
+
+            The profile is named by CLAUDE_KVM_PROFILE. There is no default: a
+            session that names none is told how to name one. The service is the
+            installed one (service install) or one running in a terminal (serve);
+            when there is none, the session keeps looking for it.
 
             In an MCP configuration:
               { "command": "claude-kvm-daemon", "args": ["mcp"],
-                "env": { "CLAUDE_KVM_PROFILE": "dev-vm" } }
+                "env": { "CLAUDE_KVM_PROFILE": "office-mac" } }
             """
     )
 
-    @Option(name: .long, help: "Socket of the service. Default: daemon.sock beside the user's profiles.")
+    @Option(
+        name: .long,
+        help: "Socket of the service, when serve was given another. Default: daemon.sock beside the user's profiles."
+    )
     var socket: String?
 
     func run() throws {
