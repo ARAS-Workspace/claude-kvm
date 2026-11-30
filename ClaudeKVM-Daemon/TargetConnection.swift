@@ -23,7 +23,6 @@ enum TargetConnection {
             host: profile.host, port: profile.port, username: profile.username, password: password
         )
         configuration.connectTimeout = profile.connectTimeout
-        configuration.autoReconnect = false
         // LibVNC narrates every handshake on stderr unless told not to.
         rfbEnableClientLogging = verbose ? -1 : 0
         let bridge = VNCBridge(config: configuration)

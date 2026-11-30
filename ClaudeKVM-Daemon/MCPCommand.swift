@@ -25,7 +25,7 @@ struct MCPCommand: ParsableCommand {
     func run() throws {
         let path = socket ?? ProfileStore.defaultDirectory().appendingPathComponent("daemon.sock").path
         let session = MCPSession(
-            version: ClaudeKVMDaemon.daemonVersion, environment: ProcessInfo.processInfo.environment
+            version: Root.version, environment: ProcessInfo.processInfo.environment
         )
         MCPBridge(session: session, socketPath: path).run()
     }

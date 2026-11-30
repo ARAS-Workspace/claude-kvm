@@ -80,7 +80,7 @@ struct Serve: ParsableCommand {
             throw ExitCode.failure
         }
 
-        let core = ServiceCore(version: ClaudeKVMDaemon.daemonVersion) {
+        let core = ServiceCore(version: Root.version) {
             try ProfileStore(url: profilesURL, allowsPasswordFile: testMode)
         }
         let server = try SocketServer(listener: listener, core: core, log: log)

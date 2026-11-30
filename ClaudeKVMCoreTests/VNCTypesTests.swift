@@ -27,8 +27,6 @@ final class VNCTypesTests: XCTestCase {
         XCTAssertEqual(configuration.host, "10.0.0.1")
         XCTAssertEqual(configuration.port, 5901)
         XCTAssertNil(configuration.password)
-        XCTAssertTrue(configuration.autoReconnect)
-        XCTAssertEqual(configuration.maxReconnectAttempts, 10)
     }
 
     func testTimingDefaultsAreDeterministic() {

@@ -1,7 +1,3 @@
-// swiftlint:disable file_length type_body_length
-// The v1 bridge owns the client, its framebuffer and the reconnect loop. The v2
-// connection manager takes the loop out; these rules come back on with that.
-
 import ClaudeKVMCore
 import CLibVNCClient
 import Foundation
@@ -14,14 +10,13 @@ final class VNCBridge: @unchecked Sendable {
     // MARK: Public Properties
 
     var verbose = false
-    /// Whether the VNC server is macOS Apple VNC (detected from RFB version 003.889 or --macos flag)
+    /// Whether the VNC server is macOS Apple VNC (detected when it asks for ARD credentials)
     var isMacOS: Bool = false
-    var onStateChange: ((VNCConnectionState) -> Void)?
-    /// Called whenever LibVNC (re)allocates the framebuffer — initial connect,
-    /// reconnect, or a server-side resolution change. Arguments: native width, height.
+    /// Called whenever LibVNC (re)allocates the framebuffer: on connect, or
+    /// when the server changes its resolution. Arguments: native width, height.
     var onFramebufferResize: ((Int, Int) -> Void)?
-    /// Called once when the connection is lost for good (auto-reconnect disabled
-    /// or all reconnect attempts exhausted).
+    /// Called once when the connection is lost. The bridge does not connect
+    /// again by itself; the service decides whether and when to.
     var onConnectionLost: (() -> Void)?
     /// Set when the server asked for a password or credentials during the
     /// handshake in progress. A handshake that fails after that is taken to be
@@ -31,20 +26,20 @@ final class VNCBridge: @unchecked Sendable {
     // MARK: Internal Properties (accessed by VNCCallbacks)
 
     let config: VNCConfiguration
-    var framebufferUpdateContinuation: AsyncStream<Void>.Continuation?
 
     // MARK: Private Properties
 
     /// Only touched on messageQueue once published by `establish()`. LibVNC writes
     /// into (and may reallocate) the framebuffer from the message loop, so every
     /// reader has to hop onto the same queue.
-    private var client: UnsafeMutablePointer<rfbClient>?
+    /// Touched on `messageQueue` only.
+    var client: UnsafeMutablePointer<rfbClient>?
     private let stateStorage = OSAllocatedUnfairLock(initialState: VNCConnectionState.disconnected)
     private let isRunning = OSAllocatedUnfairLock(initialState: false)
-    /// Set by an explicit `disconnect()` — stops any reconnect loop in flight.
+    /// Set by an explicit `disconnect()`.
     private let isStopped = OSAllocatedUnfairLock(initialState: false)
     private var messageLoopTask: Task<Void, Never>?
-    private let messageQueue = DispatchQueue(label: "vnc.message-loop", qos: .userInteractive)
+    let messageQueue = DispatchQueue(label: "vnc.message-loop", qos: .userInteractive)
     /// Only touched on messageQueue (message loop).
     private var lastUpdateRequestNs: UInt64 = 0
     /// Only touched on messageQueue. Tells a target that is silent because
@@ -68,8 +63,6 @@ final class VNCBridge: @unchecked Sendable {
     private var updateArea = 0
     private static let fullRequestIntervalNs: UInt64 = 500_000_000
     private static let maxFullRequests = 10
-    private var reconnectCount = 0
-    private var stateStreamContinuation: AsyncStream<VNCConnectionState>.Continuation?
 
     // MARK: Init / Deinit
 
@@ -134,7 +127,6 @@ final class VNCBridge: @unchecked Sendable {
         messageQueue.sync { self.client = newClient }
 
         log("Connected: \(newClient.pointee.width)×\(newClient.pointee.height)")
-        reconnectCount = 0
 
         // macOS detection happens in vncGetCredential (ARD auth type 30)
         log("macOS mode after connect: \(isMacOS)")
@@ -181,29 +173,12 @@ final class VNCBridge: @unchecked Sendable {
         stateStorage.withLock { $0 }
     }
 
-    func stateStream() -> AsyncStream<VNCConnectionState> {
-        AsyncStream { continuation in
-            self.stateStreamContinuation = continuation
-            continuation.yield(self.connectionState)
-            continuation.onTermination = { @Sendable _ in
-                self.stateStreamContinuation = nil
-            }
-        }
-    }
-
     func updateState(_ newState: VNCConnectionState) {
         stateStorage.withLock { $0 = newState }
-        onStateChange?(newState)
-        stateStreamContinuation?.yield(newState)
         log("State: \(newState)")
     }
 
     // MARK: - Framebuffer Access (Zero-Copy)
-
-    var framebufferPointer: UnsafeRawPointer? {
-        guard let client, client.pointee.frameBuffer != nil else { return nil }
-        return UnsafeRawPointer(client.pointee.frameBuffer)
-    }
 
     var framebufferWidth: Int {
         messageQueue.sync {
@@ -217,12 +192,6 @@ final class VNCBridge: @unchecked Sendable {
             guard let client else { return 0 }
             return Int(client.pointee.height)
         }
-    }
-
-    var framebufferBytesPerRow: Int {
-        guard let client else { return 0 }
-        let bpp = Int(client.pointee.format.bitsPerPixel) / 8
-        return Int(client.pointee.width) * bpp
     }
 
     /// Runs `body` on messageQueue, so the message loop can neither write into
@@ -291,100 +260,6 @@ final class VNCBridge: @unchecked Sendable {
             if hasFullFrame.withLock({ $0 }) { return true }
             if !stateStorage.withLock({ $0.isConnected }) || Date() >= deadline { return false }
             try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-    }
-
-    func frameUpdates() -> AsyncStream<Void> {
-        AsyncStream { continuation in
-            self.framebufferUpdateContinuation = continuation
-            continuation.onTermination = { @Sendable _ in
-                self.framebufferUpdateContinuation = nil
-            }
-        }
-    }
-
-    // MARK: - Input
-
-    func sendMouseEvent(x: Int, y: Int, buttonMask: Int = 0) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            messageQueue.async { [self] in
-                guard let client else {
-                    continuation.resume(throwing: VNCError.notConnected)
-                    return
-                }
-                if SendPointerEvent(client, Int32(x), Int32(y), Int32(buttonMask)) != 0 {
-                    continuation.resume()
-                } else {
-                    continuation.resume(throwing: VNCError.sendFailed("pointer event"))
-                }
-            }
-        }
-    }
-
-    func sendKeyEvent(key: UInt32, down: Bool) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            messageQueue.async { [self] in
-                guard let client else {
-                    continuation.resume(throwing: VNCError.notConnected)
-                    return
-                }
-                // macOS Apple VNC expects Super_L/R for Command, not Meta_L/R
-                var remappedKey = key
-                if isMacOS {
-                    if key == 0xFFE7 { remappedKey = 0xFFEB }
-                    if key == 0xFFE8 { remappedKey = 0xFFEC }
-                }
-                let rfbDown: rfbBool = down ? -1 : 0
-                if SendKeyEvent(client, remappedKey, rfbDown) != 0 {
-                    continuation.resume()
-                } else {
-                    continuation.resume(throwing: VNCError.sendFailed("key event"))
-                }
-            }
-        }
-    }
-
-    func sendKeyTap(key: UInt32) async throws {
-        try await sendKeyEvent(key: key, down: true)
-        try await sendKeyEvent(key: key, down: false)
-    }
-
-    func sendClipboardText(_ text: String) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            messageQueue.async { [self] in
-                guard let client else {
-                    continuation.resume(throwing: VNCError.notConnected)
-                    return
-                }
-                var cStr = Array(text.utf8CString)
-                let len = Int32(cStr.count - 1)
-                if SendClientCutText(client, &cStr, len) != 0 {
-                    continuation.resume()
-                } else {
-                    continuation.resume(throwing: VNCError.sendFailed("clipboard text"))
-                }
-            }
-        }
-    }
-
-    func requestFullUpdate() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            messageQueue.async { [self] in
-                guard let client else {
-                    continuation.resume(throwing: VNCError.notConnected)
-                    return
-                }
-                if SendFramebufferUpdateRequest(
-                    client, 0, 0,
-                    Int32(client.pointee.width),
-                    Int32(client.pointee.height),
-                    0
-                ) != 0 {
-                    continuation.resume()
-                } else {
-                    continuation.resume(throwing: VNCError.sendFailed("framebuffer update request"))
-                }
-            }
         }
     }
 
@@ -481,36 +356,7 @@ final class VNCBridge: @unchecked Sendable {
         messageQueue.sync { teardownClient() }
         updateState(.error("Connection lost"))
 
-        guard config.autoReconnect else {
-            giveUp()
-            return
-        }
-
-        Task { await self.reconnectLoop() }
-    }
-
-    /// Retry until connected, stopped, or out of attempts. A failed attempt
-    /// never started a message loop, so the retry has to be driven from here
-    /// rather than from handleDisconnection().
-    private func reconnectLoop() async {
-        while reconnectCount < config.maxReconnectAttempts {
-            reconnectCount += 1
-            let delay = config.reconnectDelay * Double(min(reconnectCount, 5))
-            log("Reconnecting (\(reconnectCount)/\(config.maxReconnectAttempts)) in \(delay)s...")
-
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            if isStopped.withLock({ $0 }) { return }
-
-            do {
-                try await establish()
-                if isStopped.withLock({ $0 }) { disconnect() }
-                return
-            } catch {
-                log("Reconnect failed: \(error.localizedDescription)")
-            }
-        }
-
-        log("Max reconnect attempts reached (\(config.maxReconnectAttempts))")
+        // The service decides whether and when to connect again.
         giveUp()
     }
 
@@ -533,4 +379,3 @@ final class VNCBridge: @unchecked Sendable {
         return formatter.string(from: Date())
     }
 }
-// swiftlint:enable type_body_length

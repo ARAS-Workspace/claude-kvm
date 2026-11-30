@@ -59,7 +59,6 @@ func vncFinishedFrameBufferUpdate(_ client: UnsafeMutablePointer<rfbClient>?) {
         framebufferWidth: Int(client.pointee.width),
         framebufferHeight: Int(client.pointee.height)
     )
-    owner.framebufferUpdateContinuation?.yield(())
 }
 
 /// Called by LibVNC when a password is needed for VNC authentication.

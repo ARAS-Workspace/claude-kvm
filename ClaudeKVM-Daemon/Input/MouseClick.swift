@@ -18,9 +18,4 @@ extension InputController {
         usleep(timing.doubleClickGapUs)
         try await mouseClick(x: x, y: y, button: .left)
     }
-
-    /// Right click: press(mask=4) → 50ms → release.
-    func mouseRightClick(x: Int, y: Int) async throws {
-        try await mouseClick(x: x, y: y, button: .right)
-    }
 }
