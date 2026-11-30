@@ -1,11 +1,13 @@
 import ArgumentParser
+import Foundation
 
 /// `claude-kvm-daemon`: a service that holds the VNC connections, and what
 /// sessions and their owner need to use it.
 @main
 struct Root: AsyncParsableCommand {
-    /// Keep in sync with the `daemon-vX.Y.Z` release tag.
-    static let version = "2.0.0"
+    /// The version project.yml names, read from the Info.plist section the
+    /// build puts in the binary.
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
 
     static let configuration = CommandConfiguration(
         commandName: "claude-kvm-daemon",

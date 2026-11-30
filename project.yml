@@ -8,7 +8,7 @@ options:
 packages:
   swift-argument-parser:
     url: https://github.com/apple/swift-argument-parser
-    from: "1.3.0"
+    exactVersion: "1.8.2"
 
 targets:
   # Logic that touches neither LibVNC nor the screen; XCTest reaches it directly.
@@ -22,6 +22,7 @@ targets:
         ARCHS: arm64
         SWIFT_VERSION: "5.9"
         MACOSX_DEPLOYMENT_TARGET: "15.0"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
 
   ClaudeKVMCoreTests:
     type: bundle.unit-test
@@ -35,6 +36,7 @@ targets:
         ARCHS: arm64
         SWIFT_VERSION: "5.9"
         MACOSX_DEPLOYMENT_TARGET: "15.0"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         GENERATE_INFOPLIST_FILE: YES
 
   claude-kvm-daemon:
@@ -51,7 +53,14 @@ targets:
         ARCHS: arm64
         SWIFT_VERSION: "5.9"
         MACOSX_DEPLOYMENT_TARGET: "15.0"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         OTHER_SWIFT_FLAGS: "-parse-as-library"
+        # The one place the version is written. It reaches the binary as an
+        # Info.plist section, which is where --version reads it.
+        MARKETING_VERSION: "2.0.0"
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.claude-kvm.daemon
         # LibVNCClient and the OpenSSL it was compiled against come from
         # Libraries/LibVNCClientKit, a release of the fork its SOURCE names.
         # Nothing is taken from Homebrew: the search paths below hold the
