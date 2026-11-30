@@ -56,6 +56,53 @@ final class RequestValidationTests: XCTestCase {
         XCTAssertNil(check(.status, [:]))
     }
 
+    func testKeysMustBeKnown() {
+        XCTAssertNil(check(.keyTap, ["key": "return"]))
+        XCTAssertNil(check(.keyTap, ["key": "a"]))
+        XCTAssertEqual(check(.keyTap, [:])?.data["param"], "key")
+        XCTAssertEqual(check(.keyTap, ["key": "hyper"])?.code, .invalidParams)
+    }
+
+    func testACombinationIsAStringOrAList() {
+        XCTAssertNil(check(.keyCombo, ["key": "cmd+shift+s"]))
+        XCTAssertNil(check(.keyCombo, ["key": "cmd + c"]))
+        XCTAssertNil(check(.keyCombo, ["keys": .array(["cmd", "c"])]))
+        XCTAssertEqual(check(.keyCombo, [:])?.code, .invalidParams)
+        XCTAssertEqual(check(.keyCombo, ["key": "cmd+hyper"])?.message, "Unknown key in combo: 'hyper'.")
+        XCTAssertEqual(check(.keyCombo, ["keys": .array(["cmd", .int(1)])])?.data["param"], "keys")
+        XCTAssertEqual(check(.keyCombo, ["keys": .array([])])?.code, .invalidParams)
+        XCTAssertEqual(check(.keyCombo, ["key": "cmd+"])?.code, .invalidParams)
+    }
+
+    func testTextIsRequiredForTypingAndPasting() {
+        XCTAssertNil(check(.paste, ["text": "şifre\n"]))
+        XCTAssertEqual(check(.keyType, [:])?.data["param"], "text")
+        XCTAssertEqual(check(.paste, ["text": ""])?.code, .invalidParams)
+        XCTAssertEqual(check(.keyType, ["text": .int(1)])?.code, .invalidParams)
+    }
+
+    func testScrollNeedsADirection() {
+        let point: [String: JSONValue] = ["x": .int(5), "y": .int(5)]
+        XCTAssertNil(check(.scroll, point.merging(["direction": "down", "amount": .int(5)]) { $1 }))
+        XCTAssertEqual(check(.scroll, point)?.data["param"], "direction")
+        XCTAssertEqual(check(.scroll, point.merging(["direction": "sideways"]) { $1 })?.code, .invalidParams)
+        let zero = check(.scroll, point.merging(["direction": "up", "amount": .int(0)]) { $1 })
+        XCTAssertEqual(zero?.data["param"], "amount")
+    }
+
+    func testTheButtonIsOptionalButKnown() {
+        let point: [String: JSONValue] = ["x": .int(5), "y": .int(5)]
+        XCTAssertNil(check(.mouseClick, point.merging(["button": "right"]) { $1 }))
+        XCTAssertEqual(check(.mouseClick, point.merging(["button": "fourth"]) { $1 })?.data["param"], "button")
+    }
+
+    func testTheScreenshotSizeIsBounded() {
+        XCTAssertNil(check(.screenshot, ["max_dimension": .int(1280)]))
+        XCTAssertEqual(check(.screenshot, ["max_dimension": .int(4)])?.data["param"], "max_dimension")
+        XCTAssertEqual(check(.screenshot, ["max_dimension": "big"])?.code, .invalidParams)
+        XCTAssertEqual(check(.cursorCrop, ["radius": .int(2)])?.data["param"], "radius")
+    }
+
     func testAValidBatch() {
         let steps: [JSONValue] = [
             .object(["method": "mouse_click", "params": .object(["x": .int(5), "y": .int(5)])]),

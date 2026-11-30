@@ -34,8 +34,88 @@ public enum RequestValidation {
         case .batch:
             return steps(params, display: display)
         default:
+            return fields(method, params)
+        }
+    }
+
+    /// The parameters that are not coordinates.
+    private static func fields(_ method: ProtocolMethod, _ params: JSONValue) -> ProtocolError? {
+        switch method {
+        case .mouseClick:
+            return choice(params, "button", ["left", "right", "middle"], required: false)
+        case .scroll:
+            return choice(params, "direction", ["up", "down", "left", "right"], required: true)
+                ?? optionalInteger(params, "amount", 1...100)
+        case .keyTap:
+            return key(params)
+        case .keyCombo:
+            return combo(params)
+        case .keyType, .paste:
+            return text(params)
+        case .screenshot:
+            return optionalInteger(params, "max_dimension", 16...16384)
+        case .cursorCrop:
+            return optionalInteger(params, "radius", 8...2000) ?? optionalInteger(params, "max_dimension", 16...16384)
+        default:
             return nil
         }
+    }
+
+    private static func invalid(_ param: String, _ message: String) -> ProtocolError {
+        ProtocolError(.invalidParams, message, data: ["param": .string(param)])
+    }
+
+    private static func choice(
+        _ params: JSONValue, _ name: String, _ allowed: [String], required: Bool
+    ) -> ProtocolError? {
+        guard let given = params[name] else {
+            return required ? invalid(name, "\(name) is required: \(allowed.joined(separator: ", ")).") : nil
+        }
+        guard let value = given.stringValue, allowed.contains(value) else {
+            return invalid(name, "\(name) is one of \(allowed.joined(separator: ", ")).")
+        }
+        return nil
+    }
+
+    private static func optionalInteger(
+        _ params: JSONValue, _ name: String, _ range: ClosedRange<Int>
+    ) -> ProtocolError? {
+        guard let given = params[name] else { return nil }
+        guard let value = given.intValue, range.contains(value) else {
+            return invalid(name, "\(name) is an integer from \(range.lowerBound) to \(range.upperBound).")
+        }
+        return nil
+    }
+
+    private static func key(_ params: JSONValue) -> ProtocolError? {
+        guard let name = params["key"]?.stringValue, namedKeyToKeysym(name) != nil else {
+            return invalid("key", "key names a key, such as return, esc, f5 or a.")
+        }
+        return nil
+    }
+
+    /// `key` as "cmd+shift+s", or `keys` as a list of key names.
+    private static func combo(_ params: JSONValue) -> ProtocolError? {
+        let names: [String]
+        if let combo = params["key"]?.stringValue {
+            names = combo.split(separator: "+", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+        } else if let keys = params["keys"]?.arrayValue {
+            names = keys.map { $0.stringValue ?? "" }
+        } else {
+            return invalid("key", "key_combo takes key (\"cmd+c\") or keys ([\"cmd\", \"c\"]).")
+        }
+        guard !names.isEmpty, let unknown = names.first(where: { namedKeyToKeysym($0) == nil }) else {
+            return names.isEmpty ? invalid("keys", "A combo holds at least one key.") : nil
+        }
+        return invalid(params["key"] == nil ? "keys" : "key", "Unknown key in combo: '\(unknown)'.")
+    }
+
+    private static func text(_ params: JSONValue) -> ProtocolError? {
+        guard let text = params["text"]?.stringValue, !text.isEmpty else {
+            return invalid("text", "text is required and is not empty.")
+        }
+        return nil
     }
 
     private static func point(

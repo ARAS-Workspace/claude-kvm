@@ -30,6 +30,16 @@ final class ServiceCoreTests: XCTestCase {
         output.lines.filter { $0.session == session }.compactMap { JSONValue.parse($0.text) }.filter { $0["id"] == nil }
     }
 
+    /// The target is up, with a 1920×1080 display.
+    private func connect() {
+        _ = core.connectSucceeded(target: devVM, width: 1920, height: 1080)
+    }
+
+    /// The executor reports every job so far as done.
+    private func finishJobs(_ output: ServiceCore.Output, now: TimeInterval) {
+        for job in output.jobs { _ = core.jobFinished(job.id, .success(.object([:])), now: now) }
+    }
+
     private func attached(_ profile: String = "dev-vm") -> ServiceCore.Session {
         let session = core.sessionOpened()
         _ = send(session, "hello", ["protocol": .int(2)])
@@ -103,11 +113,19 @@ final class ServiceCoreTests: XCTestCase {
         XCTAssertEqual(error?["data"]?["state"], "connecting")
     }
 
+    func testInputToATargetThatIsDownDoesNotTakeControl() {
+        let first = attached()
+        let output = send(first, "key_tap", ["key": "a"])
+        XCTAssertEqual(reply(output, to: first)["error"]?["code"], "not_connected")
+        XCTAssertEqual(reply(send(first, "status"), to: first)["result"]?["controller"], "none")
+    }
+
     func testTheFirstSessionToSendInputControlsTheTarget() {
         let first = attached()
         let second = attached()
+        connect()
         let output = send(first, "mouse_click", ["x": .int(5), "y": .int(5)], now: 1)
-        XCTAssertEqual(reply(output, to: first)["error"]?["code"], "not_connected")
+        XCTAssertEqual(output.jobs.map(\.method), [.mouseClick])
         XCTAssertEqual(notifications(output, to: second).first?["params"]?["controller"], "other")
         XCTAssertEqual(reply(send(first, "status"), to: first)["result"]?["controller"], "self")
         let denied = reply(send(second, "key_tap", ["key": "a"], now: 3), to: second)["error"]
@@ -117,7 +135,8 @@ final class ServiceCoreTests: XCTestCase {
 
     func testReadingNeverTakesControl() {
         let first = attached()
-        _ = send(first, "screenshot")
+        connect()
+        XCTAssertEqual(send(first, "screenshot").jobs.count, 1)
         _ = send(first, "status")
         XCTAssertEqual(reply(send(first, "status"), to: first)["result"]?["controller"], "none")
     }
@@ -125,7 +144,8 @@ final class ServiceCoreTests: XCTestCase {
     func testTakeControlMovesItAndTellsTheOthers() {
         let first = attached()
         let second = attached()
-        _ = send(first, "key_tap", ["key": "a"], now: 1)
+        connect()
+        finishJobs(send(first, "key_tap", ["key": "a"], now: 1), now: 1.5)
         let output = send(second, "take_control", now: 2)
         XCTAssertEqual(reply(output, to: second)["result"]?["controller"], "self")
         XCTAssertEqual(notifications(output, to: first).first?["method"], "control_changed")
@@ -137,7 +157,8 @@ final class ServiceCoreTests: XCTestCase {
     func testReleaseControlFreesTheTarget() {
         let first = attached()
         let second = attached()
-        _ = send(first, "key_tap", ["key": "a"], now: 1)
+        connect()
+        finishJobs(send(first, "key_tap", ["key": "a"], now: 1), now: 1.5)
         let output = send(first, "release_control", now: 2)
         XCTAssertEqual(reply(output, to: first)["result"]?["controller"], "none")
         XCTAssertEqual(notifications(output, to: second).first?["params"]?["controller"], "none")
@@ -146,7 +167,8 @@ final class ServiceCoreTests: XCTestCase {
     func testAControllerThatLeavesFreesTheTargetForTheOthers() {
         let first = attached()
         let second = attached()
-        _ = send(first, "key_tap", ["key": "a"], now: 1)
+        connect()
+        finishJobs(send(first, "key_tap", ["key": "a"], now: 1), now: 1.5)
         let output = core.sessionClosed(first, now: 2)
         XCTAssertEqual(notifications(output, to: second).first?["params"]?["controller"], "none")
         XCTAssertEqual(reply(send(second, "status"), to: second)["result"]?["sessions"], .int(1))

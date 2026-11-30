@@ -142,9 +142,13 @@ final class ServiceConnectionTests: XCTestCase {
         XCTAssertEqual(core.retryTimerFired(target: "nobody:1"), ServiceCore.Output())
     }
 
-    func testAConnectedTargetSaysItsHandlersAreNotThereYet() {
+    func testAConnectedTargetHandsRequestsOverAsJobs() {
         let session = attached()
-        _ = core.connectSucceeded(target: target, width: 1, height: 1)
-        XCTAssertEqual(send(session, "screenshot")["error"]?["code"], "internal")
+        _ = core.connectSucceeded(target: target, width: 1920, height: 1080)
+        let line = #"{"id":7,"method":"screenshot","params":{"max_dimension":1280}}"#
+        let output = core.handle(line: line, from: session, now: 0)
+        XCTAssertEqual(output.lines, [])
+        XCTAssertEqual(output.jobs.first?.target, target)
+        XCTAssertEqual(output.jobs.first?.params["max_dimension"], .int(1280))
     }
 }

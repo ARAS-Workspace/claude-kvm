@@ -14,7 +14,7 @@ public enum MouseButton: Int {
 
 // MARK: - Timing (deterministic, zero randomness)
 
-public struct InputTiming {
+public struct InputTiming: Equatable, Sendable {
     // Mouse
     public var clickHoldUs: UInt32     = 50_000   // 50ms
     public var doubleClickGapUs: UInt32 = 50_000  // 50ms

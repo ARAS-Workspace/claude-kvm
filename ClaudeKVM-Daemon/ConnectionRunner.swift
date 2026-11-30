@@ -7,6 +7,9 @@ import Foundation
 final class ConnectionRunner: @unchecked Sendable {
     private struct Target {
         var bridge: VNCBridge?
+        var executor: TargetExecutor?
+        /// The last request handed to this target; the next one runs after it.
+        var tail: Task<Void, Never>?
         /// Counts attempts, so the result of one that was overtaken is dropped.
         var attempt = 0
         var retryTimer: DispatchSourceTimer?
@@ -47,6 +50,25 @@ final class ConnectionRunner: @unchecked Sendable {
                 schedule(item.target, \.idleTimer, after: delay) { $0.idleTimerFired(target: item.target) }
             case .cancelIdleClose:
                 cancel(item.target, \.idleTimer)
+            }
+        }
+    }
+
+    /// Called on the server's thread with requests to carry out. The requests
+    /// of one target run one after another, in the order they arrived.
+    func execute(_ jobs: [ServiceCore.Job]) {
+        for job in jobs {
+            lock.withLock {
+                let executor = targets[job.target]?.executor
+                let previous = targets[job.target]?.tail
+                let task = Task.detached { [server] in
+                    await previous?.value
+                    let lost = ProtocolError(.notConnected, "The target is not connected.")
+                    let result = await executor?.run(job) ?? .failure(lost)
+                    let now = ProcessInfo.processInfo.systemUptime
+                    server.post { $0.jobFinished(job.id, result, now: now) }
+                }
+                targets[job.target]?.tail = task
             }
         }
     }
@@ -129,7 +151,10 @@ final class ConnectionRunner: @unchecked Sendable {
         bridge.onFramebufferResize = { [weak self] width, height in
             self?.server.post { $0.displayChanged(target: target, width: width, height: height) }
         }
-        lock.withLock { targets[target]?.bridge = bridge }
+        lock.withLock {
+            targets[target]?.bridge = bridge
+            targets[target]?.executor = TargetExecutor(bridge: bridge)
+        }
     }
 
     /// The connection of `attempt` is gone. False when it had been overtaken.
@@ -137,6 +162,7 @@ final class ConnectionRunner: @unchecked Sendable {
         lock.withLock {
             guard targets[target]?.attempt == attempt else { return false }
             targets[target]?.bridge = nil
+            targets[target]?.executor = nil
             return true
         }
     }

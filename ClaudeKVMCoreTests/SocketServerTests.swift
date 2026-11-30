@@ -87,7 +87,15 @@ final class SocketServerTests: XCTestCase {
             _ = client.call("attach", ["profile": "dev-vm"])
         }
         XCTAssertEqual(first.call("status")["result"]?["sessions"], .int(2))
-        _ = first.call("key_tap", ["key": "a"])
+        let server = try XCTUnwrap(server)
+        server.onJobs = { jobs in
+            let now = ProcessInfo.processInfo.systemUptime
+            for job in jobs { server.post { $0.jobFinished(job.id, .success(.object([:])), now: now) } }
+        }
+        server.post { $0.connectSucceeded(target: "192.168.64.7:5900", width: 1920, height: 1080) }
+        XCTAssertEqual(first.next()?["method"], "state_changed")
+        XCTAssertEqual(second.next()?["method"], "state_changed")
+        XCTAssertEqual(first.call("key_tap", ["key": "a"])["result"], .object([:]))
         XCTAssertEqual(second.next()?["method"], "control_changed")
         XCTAssertEqual(second.call("key_tap", ["key": "a"])["error"]?["code"], "not_controller")
     }

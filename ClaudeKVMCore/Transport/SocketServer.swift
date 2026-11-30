@@ -20,6 +20,9 @@ public final class SocketServer {
     /// Called on the server's thread with the connection actions of each
     /// request or event, and the service as it stands after it.
     public var onActions: ([ServiceCore.TargetAction], ServiceCore) -> Void = { _, _ in }
+    /// Called on the server's thread with the requests to carry out on a
+    /// target. Each must be answered by posting `jobFinished`.
+    public var onJobs: ([ServiceCore.Job]) -> Void = { _ in }
 
     public init(listener: Int32, core: ServiceCore, log: @escaping (String) -> Void = { _ in }) throws {
         self.listener = listener
@@ -124,6 +127,7 @@ public final class SocketServer {
             if !UnixSocket.writeLine(descriptor, line.text) { drop(descriptor) }
         }
         if !output.actions.isEmpty { onActions(output.actions, core) }
+        if !output.jobs.isEmpty { onJobs(output.jobs) }
         for session in output.closes {
             if let descriptor = descriptor(of: session) { drop(descriptor) }
         }

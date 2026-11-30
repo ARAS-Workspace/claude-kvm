@@ -18,8 +18,8 @@ struct Serve: ParsableCommand {
 
             The service connects to a profile's target when a session attaches,
             reconnects for as long as one is attached, and closes the connection
-            when none has been for the profile's idle time. This build does not
-            carry out the requests that act on the target yet.
+            when none has been for the profile's idle time. Coordinates, sizes and
+            text boxes are in the target's own pixels.
             """
     )
 
@@ -56,6 +56,7 @@ struct Serve: ParsableCommand {
         let passwords: PasswordSource = testMode ? FilePasswordSource() : KeychainPasswordSource()
         let runner = ConnectionRunner(server: server, passwords: passwords, verbose: logging, log: log)
         server.onActions = { actions, service in runner.run(actions, service: service) }
+        server.onJobs = { jobs in runner.execute(jobs) }
 
         let signals = [SIGINT, SIGTERM].map { number -> DispatchSourceSignal in
             signal(number, SIG_IGN)

@@ -22,11 +22,36 @@ public struct ServiceCore {
         }
     }
 
+    /// One request that acts on a target, checked and admitted, with the
+    /// timing it is to run under.
+    public struct Job: Equatable, Sendable {
+        public let id: UInt64
+        public let target: String
+        public let method: ProtocolMethod
+        public let params: JSONValue
+        public let timing: InputTiming
+    }
+
+    struct PendingJob {
+        let session: Session
+        let request: JSONValue
+        let target: String
+        let isInput: Bool
+    }
+
+    /// A `take_control` that waits for the controller's gesture to end.
+    struct WaitingTake: Equatable {
+        let session: Session
+        let request: JSONValue
+    }
+
     public struct Output: Equatable, Sendable {
         public var lines: [Line] = []
         public var actions: [TargetAction] = []
         /// Sessions whose connection must be closed after their lines are written.
         public var closes: [Session] = []
+        /// Requests to carry out on a target; each is answered by `jobFinished`.
+        public var jobs: [Job] = []
 
         public init() {}
 
@@ -36,13 +61,13 @@ public struct ServiceCore {
     }
 
     /// One request on its way through: who sent it, what, and when.
-    private struct Call {
+    struct Call {
         let request: WireRequest
         let session: Session
         let now: TimeInterval
     }
 
-    private struct SessionState {
+    struct SessionState {
         var gate = SessionGate()
         var target: String?
     }
@@ -53,13 +78,17 @@ public struct ServiceCore {
         var machine: ConnectionMachine
         var arbiter = ControlArbiter()
         var sessions: Set<Session> = []
+        var timing = TimingSettings()
+        var waitingTake: WaitingTake?
     }
 
     public let version: String
     private let loadProfiles: () throws -> ProfileStore
     private var nextSession: Session = 1
-    private var sessions: [Session: SessionState] = [:]
+    var sessions: [Session: SessionState] = [:]
     var targets: [String: TargetState] = [:]
+    var pendingJobs: [UInt64: PendingJob] = [:]
+    var nextJob: UInt64 = 1
 
     /// `loadProfiles` is called on every attach, so a profile added while the
     /// service runs is found without restarting it.
@@ -154,93 +183,18 @@ public struct ServiceCore {
         sessions[session]?.target = nil
         state.sessions.remove(session)
         let hadControl = state.arbiter.controller == session
+        if state.waitingTake?.session == session { state.waitingTake = nil }
         let taker = state.arbiter.sessionClosed(session, now: now)
+        if let taker { grant(&state, to: taker, into: &output) }
         let actions = state.machine.sessionDetached()
         targets[target] = state.machine.state == .closed && state.sessions.isEmpty ? nil : state
         output.actions += actions.map { TargetAction(target: target, action: $0) }
         if hadControl || taker != nil { announceControl(of: target, except: session, into: &output) }
     }
 
-    // MARK: - Requests of an attached session
-
-    private mutating func forward(_ method: ProtocolMethod, _ call: Call, into output: inout Output) {
-        let (request, session) = (call.request, call.session)
-        guard let target = sessions[session]?.target, targets[target] != nil else { return }
-        switch method {
-        case .status:
-            output.reply(session, Wire.result(id: request.id, status(of: target, for: session)))
-        case .reconnect:
-            run(targets[target]?.machine.reconnectRequested() ?? [], on: target, into: &output)
-            output.reply(session, Wire.result(id: request.id, status(of: target, for: session)))
-        case .takeControl, .releaseControl:
-            control(method, call, on: target, into: &output)
-        default:
-            unavailable(method, call, on: target, into: &output)
-        }
-    }
-
-    private mutating func control(
-        _ method: ProtocolMethod, _ call: Call, on target: String, into output: inout Output
-    ) {
-        let (request, session, now) = (call.request, call.session, call.now)
-        guard var state = targets[target] else { return }
-        let before = state.arbiter.controller
-        var failure: ProtocolError?
-        if method == .takeControl {
-            if case .pending = state.arbiter.takeControl(by: session, now: now) {
-                failure = ProtocolError(.controlTimeout, "The controller is in the middle of a gesture; try again.")
-            }
-        } else {
-            _ = state.arbiter.release(by: session, now: now)
-        }
-        targets[target] = state
-        if let failure {
-            output.reply(session, Wire.failure(id: request.id, failure))
-        } else {
-            let role = state.arbiter.role(of: session).rawValue
-            output.reply(session, Wire.result(id: request.id, .object(["controller": .string(role)])))
-        }
-        if state.arbiter.controller != before { announceControl(of: target, except: session, into: &output) }
-    }
-
-    /// Everything that acts on the target itself. The handlers that carry these
-    /// out are not written yet: a connected target answers `internal`, any other
-    /// `not_connected` - in both cases after the control rule has been applied.
-    private mutating func unavailable(
-        _ method: ProtocolMethod, _ call: Call, on target: String, into output: inout Output
-    ) {
-        let (request, session, now) = (call.request, call.session, call.now)
-        guard var state = targets[target] else { return }
-        if method.kind == .input {
-            let before = state.arbiter.controller
-            if case .denied(let idle) = state.arbiter.beginInput(from: session, now: now) {
-                let error = ProtocolError(
-                    .notController, "Another session controls this target.",
-                    data: ["idle_ms": .int(Int(idle * 1000))]
-                )
-                output.reply(session, Wire.failure(id: request.id, error))
-                return
-            }
-            _ = state.arbiter.endInput(from: session, now: now)
-            targets[target] = state
-            if state.arbiter.controller != before { announceControl(of: target, except: session, into: &output) }
-        }
-        if case .connected? = targets[target]?.machine.state {
-            let message = "This build does not carry out \(method.rawValue) yet."
-            output.reply(session, Wire.failure(id: request.id, ProtocolError(.internal, message)))
-            return
-        }
-        run(targets[target]?.machine.requestArrived() ?? [], on: target, into: &output)
-        output.reply(session, Wire.failure(id: request.id, notConnected(target)))
-    }
-
-    private mutating func run(_ actions: [ConnectionMachine.Action], on target: String, into output: inout Output) {
-        output.actions += actions.map { TargetAction(target: target, action: $0) }
-    }
-
     // MARK: - What sessions are told
 
-    private func status(of target: String, for session: Session) -> JSONValue {
+    func status(of target: String, for session: Session) -> JSONValue {
         guard let state = targets[target] else { return .null }
         var display = JSONValue.null
         if case .connected(let width, let height) = state.machine.state {
@@ -258,7 +212,7 @@ public struct ServiceCore {
         ])
     }
 
-    private func notConnected(_ target: String) -> ProtocolError {
+    func notConnected(_ target: String) -> ProtocolError {
         guard let machine = targets[target]?.machine else { return ProtocolError(.notConnected, "Not connected.") }
         if machine.state == .authFailed {
             return ProtocolError(.authFailed, "The target refused the password of this profile.")
@@ -272,7 +226,7 @@ public struct ServiceCore {
         )
     }
 
-    private func announceControl(of target: String, except session: Session, into output: inout Output) {
+    func announceControl(of target: String, except session: Session, into output: inout Output) {
         guard let state = targets[target] else { return }
         for other in state.sessions.sorted() where other != session {
             let role = state.arbiter.role(of: other).rawValue
