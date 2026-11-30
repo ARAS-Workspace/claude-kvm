@@ -26,6 +26,10 @@ public final class SocketServer {
     /// Called on the server's thread when control is to move by force: the
     /// timers to start, and the jobs to stop at their next step.
     public var onControl: ([ServiceCore.Takeover], [UInt64]) -> Void = { _, _ in }
+    /// How long one write to a session may make no progress before the session
+    /// is dropped. Everything is served on one thread: without a limit, a
+    /// client that stops reading its socket would stop the service for all.
+    public var writeTimeout: TimeInterval = 5
     /// When set, `run` returns once the service has had no session and no
     /// target for that long. Set it before `run`.
     public var idleExit: IdleExit?
@@ -120,6 +124,7 @@ public final class SocketServer {
             return
         }
         UnixSocket.ignoreBrokenPipe(descriptor)
+        UnixSocket.limitWrites(descriptor, to: writeTimeout)
         clients[descriptor] = Client(session: core.sessionOpened())
     }
 

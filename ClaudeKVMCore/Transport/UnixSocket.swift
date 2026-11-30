@@ -96,7 +96,20 @@ public enum UnixSocket {
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
     }
 
-    /// Writes all of `text` and a newline. False when the peer is gone.
+    /// Makes writes to `descriptor` block, and give up when the peer has taken
+    /// nothing for `seconds`. A socket accepted from a non-blocking listener,
+    /// as launchd's may be, would otherwise fail a large write half-way; one
+    /// that blocks without a limit would wait on a peer that never reads.
+    public static func limitWrites(_ descriptor: Int32, to seconds: TimeInterval) {
+        let flags = fcntl(descriptor, F_GETFL)
+        if flags >= 0 { _ = fcntl(descriptor, F_SETFL, flags & ~O_NONBLOCK) }
+        let whole = max(0, seconds.rounded(.down))
+        var timeout = timeval(tv_sec: Int(whole), tv_usec: Int32((max(0, seconds) - whole) * 1_000_000))
+        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    }
+
+    /// Writes all of `text` and a newline. False when the peer is gone, or has
+    /// taken nothing for as long as `limitWrites` allows.
     @discardableResult
     public static func writeLine(_ descriptor: Int32, _ text: String) -> Bool {
         let bytes = Array((text + "\n").utf8)

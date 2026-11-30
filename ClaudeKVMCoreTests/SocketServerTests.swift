@@ -14,6 +14,7 @@ final class SocketServerTests: XCTestCase {
         try store.add(Profile(host: "192.168.64.7"), named: "dev-vm")
         let core = ServiceCore(version: "2.0.0") { store }
         let server = try SocketServer(listener: UnixSocket.listen(path: path), core: core)
+        server.writeTimeout = 0.3
         let thread = Thread { server.run() }
         thread.start()
         self.server = server
@@ -162,5 +163,27 @@ final class SocketServerTests: XCTestCase {
         _ = client.call("hello", ["protocol": .int(2)])
         server?.stop()
         XCTAssertNil(client.next())
+    }
+
+    func testAClientThatStopsReadingIsDroppedAndTheOthersAreServed() throws {
+        // It asks for far more than a socket buffer holds and reads none of it.
+        let silent = try UnixSocket.connect(path: path)
+        defer { close(silent) }
+        _ = fcntl(silent, F_SETFL, fcntl(silent, F_GETFL) | O_NONBLOCK)
+        let line = Array((#"{"id":1,"method":"nonsense","params":{"filler":""#
+            + String(repeating: "x", count: 400) + #""}}"# + "\n").utf8)
+        var sent = 0
+        let deadline = Date().addingTimeInterval(3)
+        while sent < 4000, Date() < deadline {
+            let count = line.withUnsafeBytes { write(silent, $0.baseAddress, $0.count) }
+            if count > 0 { sent += 1 } else { usleep(2000) }
+            if sent > 200, count <= 0 { break }
+        }
+        XCTAssertGreaterThan(sent, 50, "enough was asked for to fill the buffer")
+
+        let started = Date()
+        let other = try Client(path: path)
+        XCTAssertEqual(other.call("hello", ["protocol": .int(2)])["result"]?["version"], "2.0.0")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "one client that does not read holds nobody up")
     }
 }
