@@ -83,8 +83,8 @@ public struct ServiceCore {
     }
 
     struct TargetState {
-        let profileName: String
-        let profile: Profile
+        var profileName: String
+        var profile: Profile
         var machine: ConnectionMachine
         var arbiter: ControlArbiter
         var sessions: Set<Session> = []
@@ -181,6 +181,14 @@ public struct ServiceCore {
             machine: ConnectionMachine(idleTimeout: TimeInterval(profile.idleTimeout)),
             arbiter: ControlArbiter(idleRelease: TimeInterval(profile.controlIdle))
         )
+        if state.profile != profile {
+            // The profile was edited while its target is open: what can change
+            // without a new connection changes now, the rest at the next connect.
+            state.profileName = name
+            state.profile = profile
+            state.machine.idleTimeout = TimeInterval(profile.idleTimeout)
+            state.arbiter.idleRelease = TimeInterval(profile.controlIdle)
+        }
         state.sessions.insert(session)
         let actions = state.machine.sessionAttached()
         targets[target] = state
@@ -198,6 +206,8 @@ public struct ServiceCore {
         let taker = state.arbiter.sessionClosed(session, now: now)
         if let taker { grant(&state, to: taker, into: &output) }
         let actions = state.machine.sessionDetached()
+        // Input the session left running would go on with nobody to answer to.
+        output.cancels += pendingJobs.filter { $0.value.session == session && $0.value.isInput }.map(\.key).sorted()
         targets[target] = state.machine.state == .closed && state.sessions.isEmpty ? nil : state
         output.actions += actions.map { TargetAction(target: target, action: $0) }
         if hadControl || taker != nil { announceControl(of: target, except: session, into: &output) }

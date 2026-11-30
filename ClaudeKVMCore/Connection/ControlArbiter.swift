@@ -30,7 +30,8 @@ public struct ControlArbiter: Equatable, Sendable {
         case none
     }
 
-    public let idleRelease: TimeInterval
+    /// Can change while the target is open: a profile that was edited applies from the next attach.
+    public var idleRelease: TimeInterval
     public let takeoverWait: TimeInterval
     public private(set) var controller: Session?
     public private(set) var pendingTaker: Session?

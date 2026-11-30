@@ -77,7 +77,7 @@ final class ConnectionRunner: @unchecked Sendable {
         }
     }
 
-    /// Called on the server's thread when control is to move by force. Each
+    /// Called on the server's thread when control moves by force or a session leaves. Each
     /// takeover gets its timer; each cancelled job stops at its next step.
     func control(takeovers: [ServiceCore.Takeover], cancels: [UInt64]) {
         for takeover in takeovers {
@@ -88,7 +88,7 @@ final class ConnectionRunner: @unchecked Sendable {
         }
         let tasks = lock.withLock { cancels.compactMap { running[$0] } }
         for task in tasks {
-            log("a gesture is cut short: control was taken")
+            log("a gesture is cut short")
             task.cancel()
         }
     }

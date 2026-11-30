@@ -43,7 +43,9 @@ public struct MCPSession {
 
     public static let supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     static let serviceDown = """
-        The claude-kvm service is not running. Start it with:
+        The claude-kvm service is not running. Install it, so that it starts on its own:
+          claude-kvm-daemon service install
+        or run it in a terminal:
           claude-kvm-daemon serve
         """
 

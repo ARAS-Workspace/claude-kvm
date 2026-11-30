@@ -38,7 +38,10 @@ public struct ConnectionMachine: Equatable, Sendable {
         case cancelIdleClose
     }
 
-    public let idleTimeout: TimeInterval
+    /// Can change while the target is open; the next idle close uses the new value.
+    public var idleTimeout: TimeInterval {
+        didSet { idleTimeout = max(0, idleTimeout) }
+    }
     public private(set) var state: State = .closed
     public private(set) var sessions = 0
     public private(set) var lastFailure: ConnectFailure?
