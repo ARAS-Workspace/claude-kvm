@@ -22,6 +22,8 @@ final class ConnectionRunner: @unchecked Sendable {
     private let verbose: Bool
     private let lock = NSLock()
     private var targets: [String: Target] = [:]
+    /// The requests that are running or waiting their turn, by job.
+    private var running: [UInt64: Task<Void, Never>] = [:]
 
     init(server: SocketServer, passwords: PasswordSource, verbose: Bool, log: @escaping (String) -> Void) {
         self.server = server
@@ -61,15 +63,33 @@ final class ConnectionRunner: @unchecked Sendable {
             lock.withLock {
                 let executor = targets[job.target]?.executor
                 let previous = targets[job.target]?.tail
-                let task = Task.detached { [server] in
+                let task = Task.detached { [self] in
                     await previous?.value
                     let lost = ProtocolError(.notConnected, "The target is not connected.")
                     let result = await executor?.run(job) ?? .failure(lost)
                     let now = ProcessInfo.processInfo.systemUptime
+                    lock.withLock { running[job.id] = nil }
                     server.post { $0.jobFinished(job.id, result, now: now) }
                 }
                 targets[job.target]?.tail = task
+                running[job.id] = task
             }
+        }
+    }
+
+    /// Called on the server's thread when control is to move by force. Each
+    /// takeover gets its timer; each cancelled job stops at its next step.
+    func control(takeovers: [ServiceCore.Takeover], cancels: [UInt64]) {
+        for takeover in takeovers {
+            DispatchQueue.global().asyncAfter(deadline: .now() + takeover.after) { [server] in
+                let now = ProcessInfo.processInfo.systemUptime
+                server.post { $0.takeoverTimerFired(target: takeover.target, now: now) }
+            }
+        }
+        let tasks = lock.withLock { cancels.compactMap { running[$0] } }
+        for task in tasks {
+            log("a gesture is cut short: control was taken")
+            task.cancel()
         }
     }
 

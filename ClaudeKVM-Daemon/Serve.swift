@@ -69,6 +69,7 @@ struct Serve: ParsableCommand {
         let runner = ConnectionRunner(server: server, passwords: passwords, verbose: tracing, log: log)
         server.onActions = { actions, service in runner.run(actions, service: service) }
         server.onJobs = { jobs in runner.execute(jobs) }
+        server.onControl = { takeovers, cancels in runner.control(takeovers: takeovers, cancels: cancels) }
 
         let signals = [SIGINT, SIGTERM].map { number -> DispatchSourceSignal in
             signal(number, SIG_IGN)

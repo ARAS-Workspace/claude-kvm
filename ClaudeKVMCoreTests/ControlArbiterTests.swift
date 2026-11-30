@@ -139,6 +139,26 @@ final class ControlArbiterTests: XCTestCase {
         XCTAssertEqual(arbiter.role(of: first), .none)
     }
 
+    func testTheRoleAtAGivenTimeKnowsThatControlRanOut() {
+        var arbiter = ControlArbiter()
+        _ = arbiter.beginInput(from: first, now: 0)
+        _ = arbiter.endInput(from: first, now: 1)
+        XCTAssertEqual(arbiter.role(of: first, now: 30), .controller)
+        XCTAssertEqual(arbiter.role(of: first, now: 31), .none)
+        XCTAssertEqual(arbiter.role(of: second, now: 31), .none)
+        XCTAssertEqual(arbiter.role(of: first), .controller, "nothing has made it official yet")
+    }
+
+    func testAGestureInProgressKeepsTheRolePastTheIdleTime() {
+        var arbiter = ControlArbiter()
+        _ = arbiter.beginInput(from: first, now: 0)
+        XCTAssertTrue(arbiter.gestureInProgress)
+        XCTAssertEqual(arbiter.role(of: first, now: 500), .controller)
+        XCTAssertEqual(arbiter.role(of: second, now: 500), .other)
+        _ = arbiter.endInput(from: first, now: 501)
+        XCTAssertFalse(arbiter.gestureInProgress)
+    }
+
     func testRolesAreSpelledAsTheProtocolSpellsThem() {
         XCTAssertEqual(ControlArbiter.Role.controller.rawValue, "self")
         XCTAssertEqual(ControlArbiter.Role.other.rawValue, "other")

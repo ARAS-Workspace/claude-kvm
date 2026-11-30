@@ -9,10 +9,10 @@ extension ServiceCore {
         guard let target = sessions[session]?.target, targets[target] != nil else { return }
         switch method {
         case .status:
-            output.reply(session, Wire.result(id: request.id, status(of: target, for: session)))
+            output.reply(session, Wire.result(id: request.id, status(of: target, for: session, now: call.now)))
         case .reconnect:
             run(targets[target]?.machine.reconnectRequested() ?? [], on: target, into: &output)
-            output.reply(session, Wire.result(id: request.id, status(of: target, for: session)))
+            output.reply(session, Wire.result(id: request.id, status(of: target, for: session, now: call.now)))
         case .takeControl, .releaseControl:
             control(method, call, on: target, into: &output)
         case .getTiming:
@@ -39,6 +39,7 @@ extension ServiceCore {
                 }
                 state.waitingTake = WaitingTake(session: session, request: request.id)
                 targets[target] = state
+                output.takeovers.append(Takeover(target: target, after: state.arbiter.takeoverWait))
                 return
             }
         } else {
@@ -80,7 +81,7 @@ extension ServiceCore {
             if case .denied(let idle) = state.arbiter.beginInput(from: session, now: now) {
                 let error = ProtocolError(
                     .notController, "Another session controls this target.",
-                    data: ["idle_ms": .int(Int(idle * 1000))]
+                    data: ["idle_ms": .int(Int(idle * 1000)), "busy": .bool(state.arbiter.gestureInProgress)]
                 )
                 output.reply(session, Wire.failure(id: request.id, error))
                 return
@@ -146,6 +147,20 @@ extension ServiceCore {
         if let taker { grant(&state, to: taker, into: &output) }
         targets[target] = state
         if let taker { announceControl(of: target, except: taker, into: &output) }
+    }
+
+    /// A `take_control` has waited its ten seconds for a gesture to end. Control
+    /// moves now; the gesture is cut at its next step, where nothing is held down.
+    public mutating func takeoverTimerFired(target: String, now: TimeInterval) -> Output {
+        var output = Output()
+        guard var state = targets[target], let previous = state.arbiter.controller,
+              let taker = state.arbiter.forceTakeover(now: now) else { return output }
+        grant(&state, to: taker, into: &output)
+        targets[target] = state
+        announceControl(of: target, except: taker, into: &output)
+        output.cancels = pendingJobs.filter { $0.value.target == target && $0.value.session == previous }
+            .filter(\.value.isInput).map(\.key).sorted()
+        return output
     }
 
     /// Answers the `take_control` that was waiting, now that control has moved.

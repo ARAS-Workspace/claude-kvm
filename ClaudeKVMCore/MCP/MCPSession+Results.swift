@@ -129,6 +129,11 @@ extension MCPSession {
     func explain(_ error: ServiceError) -> String {
         switch error.code {
         case "not_controller":
+            if error.data["interrupted"]?.boolValue == true { return error.message }
+            if error.data["busy"]?.boolValue == true {
+                return "Another session controls this target and is in the middle of a gesture. "
+                    + "Looking still works; take_control takes over when the gesture ends, or after ten seconds."
+            }
             let idle = (error.data["idle_ms"]?.intValue ?? 0) / 1000
             return "Another session controls this target (its last input was \(idle) s ago). "
                 + "Looking still works; use take_control to take over."

@@ -28,10 +28,19 @@ final class TargetExecutor: @unchecked Sendable {
             return .failure(error)
         } catch VNCError.notConnected {
             return .failure(ProtocolError(.notConnected, "The connection to the target was lost."))
+        } catch is CancellationError {
+            return .failure(Self.interrupted)
         } catch {
             return .failure(ProtocolError(.internal, error.localizedDescription))
         }
     }
+
+    /// What a gesture is told when another session took control and it was
+    /// stopped at a step, with nothing held down.
+    private static let interrupted = ProtocolError(
+        .notController, "Another session took control before this finished; it was stopped.",
+        data: ["interrupted": .bool(true)]
+    )
 
     private func perform(_ method: ProtocolMethod, _ params: JSONValue) async throws -> JSONValue {
         switch method {
@@ -183,6 +192,7 @@ final class TargetExecutor: @unchecked Sendable {
     /// they have no key symbol of their own and used to be dropped.
     private func type(_ text: String) async throws {
         for character in text.replacingOccurrences(of: "\r\n", with: "\n") {
+            try Task.checkCancellation()
             switch character {
             case "\n", "\r": try await input.keyTap(KeySym.returnKey)
             case "\t": try await input.keyTap(KeySym.tab)
@@ -210,6 +220,9 @@ final class TargetExecutor: @unchecked Sendable {
             } catch VNCError.notConnected {
                 let error = ProtocolError(.notConnected, "The connection to the target was lost.")
                 outcomes.append(.object(["error": error.json]))
+                break
+            } catch is CancellationError {
+                outcomes.append(.object(["error": Self.interrupted.json]))
                 break
             }
         }

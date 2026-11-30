@@ -91,6 +91,63 @@ final class ServiceJobTests: XCTestCase {
         XCTAssertEqual(denied?["code"], "not_controller")
     }
 
+    func testADeniedSessionLearnsWhetherAGestureIsRunning() {
+        let first = connectedSession()
+        let second = connectedSession()
+        let job = send(first, "key_type", ["text": "long"], now: 0).jobs[0]
+        let during = messages(send(second, "key_tap", ["key": "a"], now: 5), to: second).first?["error"]
+        XCTAssertEqual(during?["data"]?["busy"], .bool(true))
+        _ = core.jobFinished(job.id, .success(.object([:])), now: 6)
+        let after = messages(send(second, "key_tap", ["key": "a"], now: 7), to: second).first?["error"]
+        XCTAssertEqual(after?["data"]?["busy"], .bool(false))
+        XCTAssertEqual(after?["data"]?["idle_ms"], .int(1000))
+    }
+
+    func testAWaitingTakeControlAsksForItsTimer() {
+        let first = connectedSession()
+        let second = connectedSession()
+        _ = send(first, "key_type", ["text": "long"], now: 0)
+        let output = send(second, "take_control", now: 1)
+        XCTAssertEqual(output.takeovers.map(\.target), [target])
+        XCTAssertEqual(output.takeovers.map(\.after), [10])
+        XCTAssertEqual(output.lines, [], "the answer comes when control moves")
+    }
+
+    func testAfterTenSecondsControlMovesAndTheGestureIsCut() {
+        let first = connectedSession()
+        let second = connectedSession()
+        let gesture = send(first, "key_type", ["text": "very long"], now: 0).jobs[0]
+        _ = send(second, "take_control", id: 9, now: 1)
+        XCTAssertEqual(core.takeoverTimerFired(target: target, now: 5), ServiceCore.Output(), "not yet")
+        let forced = core.takeoverTimerFired(target: target, now: 11)
+        XCTAssertEqual(forced.cancels, [gesture.id])
+        XCTAssertEqual(messages(forced, to: second).first { $0["id"] == .int(9) }?["result"]?["controller"], "self")
+        XCTAssertEqual(messages(forced, to: first).first?["params"]?["controller"], "other")
+        let stopped = ProtocolError(.notController, "stopped", data: ["interrupted": .bool(true)])
+        let done = core.jobFinished(gesture.id, .failure(stopped), now: 11.2)
+        XCTAssertEqual(messages(done, to: first).first?["error"]?["data"]?["interrupted"], .bool(true))
+        let status = messages(send(second, "status", now: 12), to: second).first?["result"]
+        XCTAssertEqual(status?["controller"], "self", "the cut gesture's end does not move control back")
+    }
+
+    func testATimerThatFiresAfterTheGestureEndedDoesNothing() {
+        let first = connectedSession()
+        let second = connectedSession()
+        let gesture = send(first, "key_type", ["text": "short"], now: 0).jobs[0]
+        _ = send(second, "take_control", now: 1)
+        _ = core.jobFinished(gesture.id, .success(.object([:])), now: 2)
+        XCTAssertEqual(core.takeoverTimerFired(target: target, now: 11), ServiceCore.Output())
+        XCTAssertEqual(core.takeoverTimerFired(target: "nobody:1", now: 11), ServiceCore.Output())
+    }
+
+    func testStatusShowsNobodyOnceControlRanOut() {
+        let first = connectedSession()
+        let gesture = send(first, "key_tap", ["key": "a"], now: 0).jobs[0]
+        _ = core.jobFinished(gesture.id, .success(.object([:])), now: 1)
+        XCTAssertEqual(messages(send(first, "status", now: 20), to: first).first?["result"]?["controller"], "self")
+        XCTAssertEqual(messages(send(first, "status", now: 31), to: first).first?["result"]?["controller"], "none")
+    }
+
     func testAWaitingTakerThatLeavesIsNotAnswered() {
         let first = connectedSession()
         let second = connectedSession()

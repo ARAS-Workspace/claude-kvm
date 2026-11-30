@@ -23,6 +23,9 @@ public final class SocketServer {
     /// Called on the server's thread with the requests to carry out on a
     /// target. Each must be answered by posting `jobFinished`.
     public var onJobs: ([ServiceCore.Job]) -> Void = { _ in }
+    /// Called on the server's thread when control is to move by force: the
+    /// timers to start, and the jobs to stop at their next step.
+    public var onControl: ([ServiceCore.Takeover], [UInt64]) -> Void = { _, _ in }
 
     public init(listener: Int32, core: ServiceCore, log: @escaping (String) -> Void = { _ in }) throws {
         self.listener = listener
@@ -128,6 +131,7 @@ public final class SocketServer {
         }
         if !output.actions.isEmpty { onActions(output.actions, core) }
         if !output.jobs.isEmpty { onJobs(output.jobs) }
+        if !output.takeovers.isEmpty || !output.cancels.isEmpty { onControl(output.takeovers, output.cancels) }
         for session in output.closes {
             if let descriptor = descriptor(of: session) { drop(descriptor) }
         }

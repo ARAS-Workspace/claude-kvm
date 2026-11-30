@@ -152,6 +152,28 @@ final class MCPSessionToolTests: MCPSessionTestCase {
         XCTAssertTrue(text(reply).contains("take_control"))
     }
 
+    func testADenialDuringAGestureSaysSo() {
+        ready()
+        let request = toService(call("vnc_command", ["action": "key_tap", "key": "a"])).first
+        let data: JSONValue = ["idle_ms": .int(77_000), "busy": .bool(true)]
+        let reply = text(toClient(refuse(request, "not_controller", data)).first)
+        XCTAssertTrue(reply.contains("in the middle of a gesture"))
+        XCTAssertFalse(reply.contains("77 s ago"))
+    }
+
+    func testAGestureThatWasCutIsTold() {
+        ready()
+        let request = toService(call("vnc_command", ["action": "key_type", "text": "long"])).first
+        let error: JSONValue = [
+            "code": "not_controller", "message": "Another session took control before this finished; it was stopped.",
+            "data": ["interrupted": .bool(true)]
+        ]
+        let answer: JSONValue = ["id": request?["id"] ?? .null, "error": error]
+        let reply = toClient(session.service(line: answer.line()))
+        XCTAssertTrue(text(reply.first).contains("it was stopped"))
+        XCTAssertFalse(text(reply.first).contains("take_control"))
+    }
+
     func testARefusedPasswordSaysHowToCorrectIt() {
         ready()
         let request = toService(call("vnc_command", ["action": "screenshot"])).first

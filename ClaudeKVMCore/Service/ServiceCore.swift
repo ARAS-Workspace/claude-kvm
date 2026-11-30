@@ -32,6 +32,12 @@ public struct ServiceCore {
         public let timing: InputTiming
     }
 
+    /// A `take_control` is waiting for a gesture to end, and not for ever.
+    public struct Takeover: Equatable, Sendable {
+        public let target: String
+        public let after: TimeInterval
+    }
+
     struct PendingJob {
         let session: Session
         let request: JSONValue
@@ -52,6 +58,10 @@ public struct ServiceCore {
         public var closes: [Session] = []
         /// Requests to carry out on a target; each is answered by `jobFinished`.
         public var jobs: [Job] = []
+        /// Call `takeoverTimerFired` for the target after this long.
+        public var takeovers: [Takeover] = []
+        /// Jobs to stop at their next step: control was taken from their session.
+        public var cancels: [UInt64] = []
 
         public init() {}
 
@@ -142,7 +152,7 @@ public struct ServiceCore {
             let greeting = ["protocol": JSONValue.int(SessionGate.protocolVersion), "version": .string(version)]
             output.reply(session, Wire.result(id: request.id, .object(greeting)))
         case .success(.attach(let profile)):
-            attach(session, to: profile, request: request, into: &output)
+            attach(session, to: profile, request: request, now: now, into: &output)
         case .success(.detach):
             leaveTarget(session, now: now, into: &output)
             output.reply(session, Wire.result(id: request.id))
@@ -154,7 +164,7 @@ public struct ServiceCore {
     // MARK: - Attach and detach
 
     private mutating func attach(
-        _ session: Session, to name: String, request: WireRequest, into output: inout Output
+        _ session: Session, to name: String, request: WireRequest, now: TimeInterval, into output: inout Output
     ) {
         let profile: Profile
         do {
@@ -175,7 +185,7 @@ public struct ServiceCore {
         targets[target] = state
         sessions[session]?.target = target
         output.actions += actions.map { TargetAction(target: target, action: $0) }
-        output.reply(session, Wire.result(id: request.id, status(of: target, for: session)))
+        output.reply(session, Wire.result(id: request.id, status(of: target, for: session, now: now)))
     }
 
     private mutating func leaveTarget(_ session: Session, now: TimeInterval, into output: inout Output) {
@@ -194,7 +204,7 @@ public struct ServiceCore {
 
     // MARK: - What sessions are told
 
-    func status(of target: String, for session: Session) -> JSONValue {
+    func status(of target: String, for session: Session, now: TimeInterval) -> JSONValue {
         guard let state = targets[target] else { return .null }
         var display = JSONValue.null
         if case .connected(let width, let height) = state.machine.state {
@@ -205,7 +215,7 @@ public struct ServiceCore {
             "target": .string(target),
             "state": .string(state.machine.state.name),
             "display": display,
-            "controller": .string(state.arbiter.role(of: session).rawValue),
+            "controller": .string(state.arbiter.role(of: session, now: now).rawValue),
             "sessions": .int(state.sessions.count),
             "max_dimension": .int(state.profile.maxDimension),
             "retry_in_ms": state.machine.retryDelay.map { .int(Int($0 * 1000)) } ?? .null,

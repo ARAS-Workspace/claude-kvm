@@ -36,7 +36,8 @@ public struct ControlArbiter: Equatable, Sendable {
     public private(set) var pendingTaker: Session?
     private var takeoverDeadline: TimeInterval = 0
     private var lastInput: TimeInterval = 0
-    private var gestureInProgress = false
+    /// True while the controller's input (one request or one batch) is running.
+    public private(set) var gestureInProgress = false
 
     public init(idleRelease: TimeInterval = 30, takeoverWait: TimeInterval = 10) {
         self.idleRelease = idleRelease
@@ -46,6 +47,13 @@ public struct ControlArbiter: Equatable, Sendable {
     public func role(of session: Session) -> Role {
         guard let controller else { return .none }
         return controller == session ? .controller : .other
+    }
+
+    /// The role as it is at `now`: a controller whose time has run out holds
+    /// nothing any more, even before the next input makes that official.
+    public func role(of session: Session, now: TimeInterval) -> Role {
+        if controller != nil, !gestureInProgress, now - lastInput >= idleRelease { return .none }
+        return role(of: session)
     }
 
     /// Releases a controller that has been silent for `idleRelease`.
