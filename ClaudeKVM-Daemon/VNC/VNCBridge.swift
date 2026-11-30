@@ -23,6 +23,10 @@ final class VNCBridge: @unchecked Sendable {
     /// Called once when the connection is lost for good (auto-reconnect disabled
     /// or all reconnect attempts exhausted).
     var onConnectionLost: (() -> Void)?
+    /// Set when the server asked for a password or credentials during the
+    /// handshake in progress. A handshake that fails after that is taken to be
+    /// a refused password.
+    var credentialsRequested = false
 
     // MARK: Internal Properties (accessed by VNCCallbacks)
 
@@ -83,6 +87,7 @@ final class VNCBridge: @unchecked Sendable {
             throw VNCError.alreadyConnected
         }
 
+        credentialsRequested = false
         updateState(.connecting)
         log("Connecting to \(config.host):\(config.port)")
 

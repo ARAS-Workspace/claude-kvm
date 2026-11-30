@@ -13,9 +13,13 @@ public final class SocketServer {
     private var core: ServiceCore
     private var clients: [Int32: Client] = [:]
     private var wake: [Int32] = [0, 0]
+    private let inbox = NSLock()
+    private var posted: [(inout ServiceCore) -> ServiceCore.Output] = []
+    private var stopping = false
     private let log: (String) -> Void
-    /// Called with the connection actions of each request, for the VNC layer.
-    public var onActions: ([ServiceCore.TargetAction]) -> Void = { _ in }
+    /// Called on the server's thread with the connection actions of each
+    /// request or event, and the service as it stands after it.
+    public var onActions: ([ServiceCore.TargetAction], ServiceCore) -> Void = { _, _ in }
 
     public init(listener: Int32, core: ServiceCore, log: @escaping (String) -> Void = { _ in }) throws {
         self.listener = listener
@@ -30,8 +34,33 @@ public final class SocketServer {
 
     /// Makes `run` return; safe to call from another thread.
     public func stop() {
+        inbox.withLock { stopping = true }
+        wakeUp()
+    }
+
+    /// Runs `event` against the service on the server's thread and delivers
+    /// what it produces. This is how the connection layer reports back; safe
+    /// to call from any thread.
+    public func post(_ event: @escaping (inout ServiceCore) -> ServiceCore.Output) {
+        inbox.withLock { posted.append(event) }
+        wakeUp()
+    }
+
+    private func wakeUp() {
         var byte: UInt8 = 0
         _ = write(wake[1], &byte, 1)
+    }
+
+    /// Runs what was posted. False when the server was asked to stop.
+    private func drainInbox() -> Bool {
+        var byte: UInt8 = 0
+        _ = read(wake[0], &byte, 1)
+        let (events, stop) = inbox.withLock { () -> ([(inout ServiceCore) -> ServiceCore.Output], Bool) in
+            defer { posted = [] }
+            return (posted, stopping)
+        }
+        for event in events { deliver(event(&core)) }
+        return !stop
     }
 
     /// Serves until `stop`. Closes every client and the listener on the way out.
@@ -43,7 +72,12 @@ public final class SocketServer {
             polled += clients.keys.sorted().map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
             let ready = poll(&polled, nfds_t(polled.count), -1)
             if ready < 0, errno == EINTR { continue }
-            guard ready > 0, polled[0].revents == 0 else { return }
+            guard ready > 0 else { return }
+            if polled[0].revents != 0 {
+                // What was posted may have closed clients: poll again before reading.
+                guard drainInbox() else { return }
+                continue
+            }
             if polled[1].revents != 0 { acceptClient() }
             for entry in polled.dropFirst(2) where entry.revents != 0 {
                 readFrom(entry.fd)
@@ -89,7 +123,7 @@ public final class SocketServer {
             guard let descriptor = descriptor(of: line.session) else { continue }
             if !UnixSocket.writeLine(descriptor, line.text) { drop(descriptor) }
         }
-        if !output.actions.isEmpty { onActions(output.actions) }
+        if !output.actions.isEmpty { onActions(output.actions, core) }
         for session in output.closes {
             if let descriptor = descriptor(of: session) { drop(descriptor) }
         }

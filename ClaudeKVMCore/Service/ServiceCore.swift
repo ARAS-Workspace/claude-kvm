@@ -59,7 +59,7 @@ public struct ServiceCore {
     private let loadProfiles: () throws -> ProfileStore
     private var nextSession: Session = 1
     private var sessions: [Session: SessionState] = [:]
-    private var targets: [String: TargetState] = [:]
+    var targets: [String: TargetState] = [:]
 
     /// `loadProfiles` is called on every attach, so a profile added while the
     /// service runs is found without restarting it.
@@ -203,9 +203,9 @@ public struct ServiceCore {
         if state.arbiter.controller != before { announceControl(of: target, except: session, into: &output) }
     }
 
-    /// Everything that acts on the target itself. Until the VNC connection is
-    /// wired to the machine no target is ever connected, so these all answer
-    /// `not_connected` - after the control rule has been applied to them.
+    /// Everything that acts on the target itself. The handlers that carry these
+    /// out are not written yet: a connected target answers `internal`, any other
+    /// `not_connected` - in both cases after the control rule has been applied.
     private mutating func unavailable(
         _ method: ProtocolMethod, _ call: Call, on target: String, into output: inout Output
     ) {
@@ -224,6 +224,11 @@ public struct ServiceCore {
             _ = state.arbiter.endInput(from: session, now: now)
             targets[target] = state
             if state.arbiter.controller != before { announceControl(of: target, except: session, into: &output) }
+        }
+        if case .connected? = targets[target]?.machine.state {
+            let message = "This build does not carry out \(method.rawValue) yet."
+            output.reply(session, Wire.failure(id: request.id, ProtocolError(.internal, message)))
+            return
         }
         run(targets[target]?.machine.requestArrived() ?? [], on: target, into: &output)
         output.reply(session, Wire.failure(id: request.id, notConnected(target)))

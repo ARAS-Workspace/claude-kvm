@@ -122,6 +122,33 @@ final class SocketServerTests: XCTestCase {
         XCTAssertEqual([client.next(), client.next(), client.next()].map { $0?["id"] }, [.int(1), .int(2), .int(3)])
     }
 
+    func testEventsPostedFromAnotherThreadReachTheSessions() throws {
+        let client = try Client(path: path)
+        _ = client.call("hello", ["protocol": .int(2)])
+        _ = client.call("attach", ["profile": "dev-vm"])
+        let server = try XCTUnwrap(server)
+        DispatchQueue.global().async {
+            server.post { $0.connectSucceeded(target: "192.168.64.7:5900", width: 1280, height: 800) }
+        }
+        let note = client.next()
+        XCTAssertEqual(note?["method"], "state_changed")
+        XCTAssertEqual(note?["params"]?["state"], "connected")
+        XCTAssertEqual(client.call("status")["result"]?["display"]?["width"], .int(1280))
+    }
+
+    func testActionsAreHandedOverWithTheService() throws {
+        let seen = expectation(description: "actions")
+        server?.onActions = { actions, service in
+            if actions.map(\.action) == [.connect], service.profile(of: "192.168.64.7:5900")?.name == "dev-vm" {
+                seen.fulfill()
+            }
+        }
+        let client = try Client(path: path)
+        _ = client.call("hello", ["protocol": .int(2)])
+        _ = client.call("attach", ["profile": "dev-vm"])
+        wait(for: [seen], timeout: 2)
+    }
+
     func testStoppingTheServerClosesItsClients() throws {
         let client = try Client(path: path)
         _ = client.call("hello", ["protocol": .int(2)])

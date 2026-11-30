@@ -1,7 +1,7 @@
 import Foundation
 
 /// Why a connection attempt failed, in the terms protocol v2 reports it.
-public enum ConnectFailure: Equatable, Sendable {
+public enum ConnectFailure: Error, Equatable, Sendable {
     case authentication
     case localNetworkDenied
     case unreachable

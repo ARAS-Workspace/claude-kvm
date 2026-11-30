@@ -65,6 +65,7 @@ func vncFinishedFrameBufferUpdate(_ client: UnsafeMutablePointer<rfbClient>?) {
 /// Called by LibVNC when a password is needed for VNC authentication.
 func vncGetPassword(_ client: UnsafeMutablePointer<rfbClient>?) -> UnsafeMutablePointer<CChar>? {
     guard let owner = bridge(from: client) else { return nil }
+    owner.credentialsRequested = true
     guard let password = owner.config.password else { return nil }
     return strdup(password)
 }
@@ -92,6 +93,7 @@ func vncGetCredential(
     if credentialType == rfbCredentialTypeUser {
         // ARD auth (type 30) requires credentials — this IS macOS
         owner.isMacOS = true
+        owner.credentialsRequested = true
         owner.log("macOS detected via ARD credential request")
 
         let username = owner.config.username ?? ""

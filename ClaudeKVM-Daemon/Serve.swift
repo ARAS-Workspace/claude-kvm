@@ -16,9 +16,10 @@ struct Serve: ParsableCommand {
             password_file. Without it the profiles are the user's and passwords
             come from the Keychain.
 
-            This build answers the session and control requests. Requests that act
-            on the target answer not_connected: the VNC connection is not wired to
-            the service yet.
+            The service connects to a profile's target when a session attaches,
+            reconnects for as long as one is attached, and closes the connection
+            when none has been for the profile's idle time. This build does not
+            carry out the requests that act on the target yet.
             """
     )
 
@@ -52,9 +53,9 @@ struct Serve: ParsableCommand {
             try ProfileStore(url: profilesURL, allowsPasswordFile: testMode)
         }
         let server = try SocketServer(listener: UnixSocket.listen(path: socketPath), core: core, log: log)
-        server.onActions = { actions in
-            for item in actions { log("\(item.target): \(item.action)") }
-        }
+        let passwords: PasswordSource = testMode ? FilePasswordSource() : KeychainPasswordSource()
+        let runner = ConnectionRunner(server: server, passwords: passwords, verbose: logging, log: log)
+        server.onActions = { actions, service in runner.run(actions, service: service) }
 
         let signals = [SIGINT, SIGTERM].map { number -> DispatchSourceSignal in
             signal(number, SIG_IGN)
@@ -67,6 +68,7 @@ struct Serve: ParsableCommand {
 
         log("listening on \(socketPath)\(testMode ? " (test mode, profiles: \(profilesURL.path))" : "")")
         server.run()
+        runner.shutDown()
         unlink(socketPath)
         log("stopped")
     }
