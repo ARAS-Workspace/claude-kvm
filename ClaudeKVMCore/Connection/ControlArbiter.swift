@@ -37,8 +37,12 @@ public struct ControlArbiter: Equatable, Sendable {
     public private(set) var pendingTaker: Session?
     private var takeoverDeadline: TimeInterval = 0
     private var lastInput: TimeInterval = 0
-    /// True while the controller's input (one request or one batch) is running.
-    public private(set) var gestureInProgress = false
+    /// How many of the controller's inputs (requests or batches) are running.
+    /// A session may send several at once; the gesture is over when the last
+    /// of them has finished, not the first.
+    public private(set) var inputsRunning = 0
+    /// True while any input of the controller is running.
+    public var gestureInProgress: Bool { inputsRunning > 0 }
 
     public init(idleRelease: TimeInterval = 30, takeoverWait: TimeInterval = 10) {
         self.idleRelease = idleRelease
@@ -74,12 +78,12 @@ public struct ControlArbiter: Equatable, Sendable {
         guard let controller else {
             self.controller = session
             lastInput = now
-            gestureInProgress = true
+            inputsRunning = 1
             return .allowed(becameController: true)
         }
         guard controller == session else { return .denied(idle: now - lastInput) }
         lastInput = now
-        gestureInProgress = true
+        inputsRunning += 1
         return .allowed(becameController: false)
     }
 
@@ -87,9 +91,10 @@ public struct ControlArbiter: Equatable, Sendable {
     /// when a `take_control` was waiting for the gesture to end.
     public mutating func endInput(from session: Session, now: TimeInterval) -> Session? {
         guard controller == session else { return nil }
-        gestureInProgress = false
+        inputsRunning = max(0, inputsRunning - 1)
         lastInput = now
-        return handOver(now: now)
+        // Control moves only when nothing of the controller's is left running.
+        return inputsRunning == 0 ? handOver(now: now) : nil
     }
 
     // MARK: - Control
@@ -113,14 +118,14 @@ public struct ControlArbiter: Equatable, Sendable {
     /// Returns the session control moved to.
     public mutating func forceTakeover(now: TimeInterval) -> Session? {
         guard pendingTaker != nil, now >= takeoverDeadline else { return nil }
-        gestureInProgress = false
+        inputsRunning = 0
         return handOver(now: now)
     }
 
     /// An explicit `release_control`. Returns false when `session` did not hold it.
     public mutating func release(by session: Session, now: TimeInterval) -> Bool {
         guard controller == session else { return false }
-        gestureInProgress = false
+        inputsRunning = 0
         controller = nil
         _ = handOver(now: now)
         return true
@@ -130,7 +135,7 @@ public struct ControlArbiter: Equatable, Sendable {
     public mutating func sessionClosed(_ session: Session, now: TimeInterval) -> Session? {
         if pendingTaker == session { pendingTaker = nil }
         guard controller == session else { return nil }
-        gestureInProgress = false
+        inputsRunning = 0
         controller = nil
         return handOver(now: now)
     }

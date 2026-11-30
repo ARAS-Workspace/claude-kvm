@@ -18,8 +18,10 @@ extension InputController {
 
     /// Relative cursor nudge from current position.
     func mouseNudge(dx: Int, dy: Int) async throws {
-        let newX = max(0, cursorX + dx)
-        let newY = max(0, cursorY + dy)
+        // Kept on the display: a cursor recorded beyond its edge would be
+        // where the next crop is taken, and no pointer event can name it.
+        let newX = min(max(0, cursorX + dx), max(0, vnc.framebufferWidth - 1))
+        let newY = min(max(0, cursorY + dy), max(0, vnc.framebufferHeight - 1))
         try await mouseMove(x: newX, y: newY)
     }
 }

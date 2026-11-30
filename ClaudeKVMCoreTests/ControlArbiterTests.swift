@@ -164,4 +164,22 @@ final class ControlArbiterTests: XCTestCase {
         XCTAssertEqual(ControlArbiter.Role.other.rawValue, "other")
         XCTAssertEqual(ControlArbiter.Role.none.rawValue, "none")
     }
+
+    func testAGestureOfSeveralInputsEndsWithTheLastOfThem() {
+        var arbiter = ControlArbiter()
+        let (first, second): (ControlArbiter.Session, ControlArbiter.Session) = (1, 2)
+        _ = arbiter.beginInput(from: first, now: 0)
+        _ = arbiter.beginInput(from: first, now: 0)
+        XCTAssertEqual(arbiter.inputsRunning, 2)
+        guard case .pending = arbiter.takeControl(by: second, now: 1) else { return XCTFail("it must wait") }
+
+        XCTAssertNil(arbiter.endInput(from: first, now: 2), "one input is still running")
+        XCTAssertTrue(arbiter.gestureInProgress)
+        XCTAssertEqual(arbiter.controller, first)
+
+        XCTAssertEqual(arbiter.endInput(from: first, now: 3), second)
+        XCTAssertFalse(arbiter.gestureInProgress)
+        XCTAssertNil(arbiter.endInput(from: first, now: 4), "an input that ends after control moved changes nothing")
+        XCTAssertEqual(arbiter.inputsRunning, 0)
+    }
 }

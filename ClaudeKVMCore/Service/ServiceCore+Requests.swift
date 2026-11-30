@@ -42,8 +42,9 @@ extension ServiceCore {
                 output.takeovers.append(Takeover(target: target, after: state.arbiter.takeoverWait))
                 return
             }
-        } else {
-            _ = state.arbiter.release(by: session, now: now)
+        } else if state.arbiter.release(by: session, now: now), let taker = state.arbiter.controller {
+            // A take_control was waiting for this: it is answered now.
+            grant(&state, to: taker, into: &output)
         }
         targets[target] = state
         if let failure {
@@ -76,7 +77,16 @@ extension ServiceCore {
                 return
             }
         }
-        if method.kind == .input {
+        if method == .configure {
+            // Checked before control is asked for: an invalid request takes nothing.
+            var trial = state.timing
+            if case .failure(let error) = trial.apply(request.params) {
+                output.reply(session, Wire.failure(id: request.id, error))
+                return
+            }
+        }
+        let needsControl = method.needsControl(params: request.params)
+        if needsControl {
             let before = state.arbiter.controller
             if case .denied(let idle) = state.arbiter.beginInput(from: session, now: now) {
                 let error = ProtocolError(
@@ -98,7 +108,7 @@ extension ServiceCore {
         )
         nextJob += 1
         pendingJobs[job.id] = PendingJob(
-            session: session, request: request.id, target: target, isInput: method.kind == .input
+            session: session, request: request.id, target: target, isInput: needsControl
         )
         output.jobs.append(job)
     }

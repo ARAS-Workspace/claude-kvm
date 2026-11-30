@@ -74,8 +74,26 @@ public enum ProtocolMethod: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whether the method may be a step of a `batch`.
+    /// Whether the method may be a step of a `batch`: only what is carried
+    /// out on the target itself. The rest is answered by the service and has
+    /// no place in a sequence of actions.
     public var allowedInBatch: Bool {
-        kind != .lifecycle && kind != .control && self != .batch
+        switch self {
+        case .status, .reconnect, .getTiming, .configure, .batch:
+            false
+        default:
+            kind == .read || kind == .input
+        }
+    }
+
+    /// Whether a request needs its session to control the target. A `batch`
+    /// does only when one of its steps does: a queue that waits and looks is
+    /// open to every session, as its steps are on their own.
+    public func needsControl(params: JSONValue) -> Bool {
+        guard self == .batch else { return kind == .input }
+        let steps = params["steps"]?.arrayValue ?? []
+        return steps.contains { step in
+            step["method"]?.stringValue.flatMap(ProtocolMethod.init(rawValue:))?.kind == .input
+        }
     }
 }

@@ -28,7 +28,7 @@ public enum RequestValidation {
         case .mouseDrag:
             return point(params, "toX", "toY", in: display)
         case .nudge:
-            return integers(params, ["dx", "dy"])
+            return offsets(params, in: display)
         case .wait:
             return waitTime(params)
         case .batch:
@@ -129,6 +129,22 @@ public enum RequestValidation {
                 "(\(x), \(y)) is outside the \(display.width)×\(display.height) display.",
                 data: ["width": .int(display.width), "height": .int(display.height)]
             )
+        }
+        return nil
+    }
+
+    /// `dx` and `dy` of a nudge: a step no longer than the display is. Where
+    /// the cursor ends up is kept on the display by whoever moves it.
+    private static func offsets(_ params: JSONValue, in display: DisplaySize) -> ProtocolError? {
+        if let error = integers(params, ["dx", "dy"]) { return error }
+        let limit = max(display.width, display.height)
+        for key in ["dx", "dy"] {
+            guard let value = params[key]?.intValue, (-limit...limit).contains(value) else {
+                return ProtocolError(
+                    .outOfBounds, "\(key) is from -\(limit) to \(limit) on this display.",
+                    data: ["param": .string(key)]
+                )
+            }
         }
         return nil
     }

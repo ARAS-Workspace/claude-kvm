@@ -113,6 +113,11 @@ extension MCPSession {
             guard let dx = arguments["dx"]?.intValue, let dy = arguments["dy"]?.intValue else {
                 throw Refusal(message: "dx and dy are required and are integers.")
             }
+            // Refused here, before a number too large to scale is scaled.
+            let limit = view.map { max($0.scaled.width, $0.scaled.height) } ?? 8192
+            guard abs(dx) <= limit, abs(dy) <= limit else {
+                throw Refusal(message: "dx and dy are from -\(limit) to \(limit) on this display.")
+            }
             params["dx"] = .int(view?.lengthToNative(dx) ?? dx)
             params["dy"] = .int(view?.lengthToNative(dy) ?? dy)
         }
