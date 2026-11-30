@@ -11,12 +11,39 @@ packages:
     from: "1.3.0"
 
 targets:
+  # Logic that touches neither LibVNC nor the screen; XCTest reaches it directly.
+  ClaudeKVMCore:
+    type: library.static
+    platform: macOS
+    sources:
+      - ClaudeKVMCore
+    settings:
+      base:
+        ARCHS: arm64
+        SWIFT_VERSION: "5.9"
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+
+  ClaudeKVMCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - ClaudeKVMCoreTests
+    dependencies:
+      - target: ClaudeKVMCore
+    settings:
+      base:
+        ARCHS: arm64
+        SWIFT_VERSION: "5.9"
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        GENERATE_INFOPLIST_FILE: YES
+
   claude-kvm-daemon:
     type: tool
     platform: macOS
     sources:
       - ClaudeKVM-Daemon
     dependencies:
+      - target: ClaudeKVMCore
       - package: swift-argument-parser
         product: ArgumentParser
     settings:
@@ -48,3 +75,6 @@ schemes:
     build:
       targets:
         claude-kvm-daemon: all
+    test:
+      targets:
+        - ClaudeKVMCoreTests

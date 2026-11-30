@@ -1,5 +1,6 @@
-import Foundation
+import ClaudeKVMCore
 import CLibVNCClient
+import Foundation
 
 // MARK: - C Callback Trampolines
 
@@ -16,7 +17,7 @@ func bridge(from client: UnsafeMutablePointer<rfbClient>?) -> VNCBridge? {
 /// Called by LibVNC when the framebuffer needs to be (re)allocated.
 func vncMallocFrameBuffer(_ client: UnsafeMutablePointer<rfbClient>?) -> rfbBool {
     guard let client else { return 0 }
-    guard let b = bridge(from: client) else { return 0 }
+    guard let owner = bridge(from: client) else { return 0 }
 
     let width = Int(client.pointee.width)
     let height = Int(client.pointee.height)
@@ -28,16 +29,16 @@ func vncMallocFrameBuffer(_ client: UnsafeMutablePointer<rfbClient>?) -> rfbBool
     }
 
     guard let buffer = malloc(size) else {
-        b.log("Failed to allocate framebuffer: \(width)×\(height)×\(bpp)")
+        owner.log("Failed to allocate framebuffer: \(width)×\(height)×\(bpp)")
         return 0
     }
 
     memset(buffer, 0, size)
     client.pointee.frameBuffer = buffer.assumingMemoryBound(to: UInt8.self)
-    b.log("Framebuffer allocated: \(width)×\(height) (\(size) bytes)")
-    b.framebufferDidReset()
-    b.updateState(.connected(width: width, height: height))
-    b.onFramebufferResize?(width, height)
+    owner.log("Framebuffer allocated: \(width)×\(height) (\(size) bytes)")
+    owner.framebufferDidReset()
+    owner.updateState(.connected(width: width, height: height))
+    owner.onFramebufferResize?(width, height)
 
     return -1 // rfbBool TRUE = -1
 }
@@ -45,26 +46,26 @@ func vncMallocFrameBuffer(_ client: UnsafeMutablePointer<rfbClient>?) -> rfbBool
 /// Called after each rectangle of a framebuffer update has been decoded.
 func vncGotFrameBufferUpdate(
     _ client: UnsafeMutablePointer<rfbClient>?,
-    _ x: Int32, _ y: Int32, _ w: Int32, _ h: Int32
+    _ x: Int32, _ y: Int32, _ width: Int32, _ height: Int32
 ) {
-    guard let b = bridge(from: client) else { return }
-    b.framebufferRectReceived(width: Int(w), height: Int(h))
+    guard let owner = bridge(from: client) else { return }
+    owner.framebufferRectReceived(width: Int(width), height: Int(height))
 }
 
 /// Called once when all rectangles in a framebuffer update have been received.
 func vncFinishedFrameBufferUpdate(_ client: UnsafeMutablePointer<rfbClient>?) {
-    guard let client, let b = bridge(from: client) else { return }
-    b.framebufferUpdateFinished(
+    guard let client, let owner = bridge(from: client) else { return }
+    owner.framebufferUpdateFinished(
         framebufferWidth: Int(client.pointee.width),
         framebufferHeight: Int(client.pointee.height)
     )
-    b.framebufferUpdateContinuation?.yield(())
+    owner.framebufferUpdateContinuation?.yield(())
 }
 
 /// Called by LibVNC when a password is needed for VNC authentication.
 func vncGetPassword(_ client: UnsafeMutablePointer<rfbClient>?) -> UnsafeMutablePointer<CChar>? {
-    guard let b = bridge(from: client) else { return nil }
-    guard let password = b.config.password else { return nil }
+    guard let owner = bridge(from: client) else { return nil }
+    guard let password = owner.config.password else { return nil }
     return strdup(password)
 }
 
@@ -73,9 +74,9 @@ func vncGotXCutText(
     _ client: UnsafeMutablePointer<rfbClient>?,
     _ text: UnsafePointer<CChar>?, _ len: Int32
 ) {
-    guard let b = bridge(from: client) else { return }
+    guard let owner = bridge(from: client) else { return }
     guard let text else { return }
-    b.log("Clipboard: \(String(cString: text))")
+    owner.log("Clipboard: \(String(cString: text))")
 }
 
 // MARK: - ARD Authentication
@@ -86,15 +87,15 @@ func vncGetCredential(
     _ credentialType: Int32
 ) -> UnsafeMutablePointer<rfbCredential>? {
     guard let client else { return nil }
-    guard let b = bridge(from: client) else { return nil }
+    guard let owner = bridge(from: client) else { return nil }
 
     if credentialType == rfbCredentialTypeUser {
         // ARD auth (type 30) requires credentials — this IS macOS
-        b.isMacOS = true
-        b.log("macOS detected via ARD credential request")
+        owner.isMacOS = true
+        owner.log("macOS detected via ARD credential request")
 
-        let username = b.config.username ?? ""
-        let password = b.config.password ?? ""
+        let username = owner.config.username ?? ""
+        let password = owner.config.password ?? ""
 
         let cred = UnsafeMutablePointer<rfbCredential>.allocate(capacity: 1)
         cred.pointee.userCredential.username = strdup(username)

@@ -1,5 +1,10 @@
-import Foundation
+// swiftlint:disable type_body_length function_body_length
+// The v1 entry point carries the whole command line and its help text in one
+// type. The v2 subcommands split it; these rules come back on with that split.
+
 import ArgumentParser
+import ClaudeKVMCore
+import Foundation
 
 @main
 struct ClaudeKVMDaemon: AsyncParsableCommand {
@@ -252,7 +257,7 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
             self.log("Display changed: \(width)×\(height) → \(scaling.scaledWidth)×\(scaling.scaledHeight)")
             self.notify("display_changed", params: [
                 "scaledWidth": .int(scaling.scaledWidth),
-                "scaledHeight": .int(scaling.scaledHeight),
+                "scaledHeight": .int(scaling.scaledHeight)
             ])
         }
         // Pick up a resize that landed before the handler was installed.
@@ -265,7 +270,7 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
 
         notify("ready", params: [
             "scaledWidth": .int(scaling.scaledWidth),
-            "scaledHeight": .int(scaling.scaledHeight),
+            "scaledHeight": .int(scaling.scaledHeight)
         ])
 
         let input = InputController(vnc: vnc)
@@ -279,9 +284,9 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
     // MARK: - PC Emission
 
     private static let encoder: JSONEncoder = {
-        let e = JSONEncoder()
-        e.outputFormatting = .sortedKeys
-        return e
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
     }()
 
     func respond(_ response: PCResponse) {
@@ -317,3 +322,4 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
         return formatter.string(from: Date())
     }
 }
+// swiftlint:enable type_body_length function_body_length

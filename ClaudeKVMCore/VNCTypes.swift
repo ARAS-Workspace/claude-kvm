@@ -2,22 +2,22 @@ import Foundation
 
 // MARK: - Connection State
 
-enum VNCConnectionState: Sendable, CustomStringConvertible {
+public enum VNCConnectionState: Sendable, CustomStringConvertible {
     case disconnected
     case connecting
     case connected(width: Int, height: Int)
     case error(String)
 
-    var description: String {
+    public var description: String {
         switch self {
         case .disconnected: "disconnected"
         case .connecting: "connecting"
-        case let .connected(w, h): "connected (\(w)×\(h))"
+        case let .connected(width, height): "connected (\(width)×\(height))"
         case let .error(msg): "error: \(msg)"
         }
     }
 
-    var isConnected: Bool {
+    public var isConnected: Bool {
         if case .connected = self { return true }
         return false
     }
@@ -25,7 +25,7 @@ enum VNCConnectionState: Sendable, CustomStringConvertible {
 
 // MARK: - Errors
 
-enum VNCError: LocalizedError {
+public enum VNCError: LocalizedError {
     case notConnected
     case connectionFailed(String)
     case alreadyConnected
@@ -33,7 +33,7 @@ enum VNCError: LocalizedError {
     case framebufferAllocationFailed
     case sendFailed(String)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .notConnected: "Not connected to VNC server."
         case .connectionFailed(let msg): "VNC connection failed: \(msg)"
@@ -47,17 +47,24 @@ enum VNCError: LocalizedError {
 
 // MARK: - Configuration
 
-struct VNCConfiguration {
-    var host: String = "127.0.0.1"
-    var port: Int = 5900
-    var username: String?
-    var password: String?
-    var bitsPerSample: Int32 = 8
-    var samplesPerPixel: Int32 = 3
-    var bytesPerPixel: Int32 = 4
-    var connectTimeout: Int = 0
-    var autoReconnect: Bool = true
-    var reconnectDelay: TimeInterval = 2.0
-    var maxReconnectAttempts: Int = 10
-    var messageLoopInterval: UInt32 = 500
+public struct VNCConfiguration {
+    public var host: String = "127.0.0.1"
+    public var port: Int = 5900
+    public var username: String?
+    public var password: String?
+    public var bitsPerSample: Int32 = 8
+    public var samplesPerPixel: Int32 = 3
+    public var bytesPerPixel: Int32 = 4
+    public var connectTimeout: Int = 0
+    public var autoReconnect: Bool = true
+    public var reconnectDelay: TimeInterval = 2.0
+    public var maxReconnectAttempts: Int = 10
+    public var messageLoopInterval: UInt32 = 500
+
+    public init(host: String = "127.0.0.1", port: Int = 5900, username: String? = nil, password: String? = nil) {
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
+    }
 }

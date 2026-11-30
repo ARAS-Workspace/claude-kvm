@@ -1,3 +1,4 @@
+import ClaudeKVMCore
 import Foundation
 
 extension InputController {
@@ -22,10 +23,10 @@ extension InputController {
         usleep(timing.dragPressUs)
 
         // Interpolate straight line
-        for i in 1...steps {
-            let t = Double(i) / Double(steps)
-            let ix = fromX + Int((dx * t).rounded())
-            let iy = fromY + Int((dy * t).rounded())
+        for step in 1...steps {
+            let progress = Double(step) / Double(steps)
+            let ix = fromX + Int((dx * progress).rounded())
+            let iy = fromY + Int((dy * progress).rounded())
             try await vnc.sendMouseEvent(x: ix, y: iy, buttonMask: MouseButton.left.rawValue)
             usleep(timing.dragStepUs)
         }

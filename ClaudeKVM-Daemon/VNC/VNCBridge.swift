@@ -1,6 +1,11 @@
+// swiftlint:disable file_length type_body_length
+// The v1 bridge owns the client, its framebuffer and the reconnect loop. The v2
+// connection manager takes the loop out; these rules come back on with that.
+
+import ClaudeKVMCore
+import CLibVNCClient
 import Foundation
 import os
-import CLibVNCClient
 
 /// Swift bridge over LibVNCClient (C). Manages a persistent VNC connection
 /// with a framebuffer accessible as a raw RGBA pointer (zero-copy).
@@ -498,3 +503,4 @@ final class VNCBridge: @unchecked Sendable {
         return formatter.string(from: Date())
     }
 }
+// swiftlint:enable type_body_length

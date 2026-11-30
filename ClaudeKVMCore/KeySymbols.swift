@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Button Masks (VNC RFB protocol)
 
-enum MouseButton: Int {
+public enum MouseButton: Int {
     case left   = 1
     case middle = 2
     case right  = 4
@@ -14,44 +14,46 @@ enum MouseButton: Int {
 
 // MARK: - Timing (deterministic, zero randomness)
 
-struct InputTiming {
+public struct InputTiming {
     // Mouse
-    var clickHoldUs: UInt32     = 50_000   // 50ms
-    var doubleClickGapUs: UInt32 = 50_000  // 50ms
-    var hoverSettleUs: UInt32   = 400_000  // 400ms
+    public var clickHoldUs: UInt32     = 50_000   // 50ms
+    public var doubleClickGapUs: UInt32 = 50_000  // 50ms
+    public var hoverSettleUs: UInt32   = 400_000  // 400ms
 
     // Drag
-    var dragPositionUs: UInt32  = 30_000   // 30ms
-    var dragPressUs: UInt32     = 50_000   // 50ms
-    var dragStepUs: UInt32      = 5_000    // 5ms
-    var dragSettleUs: UInt32    = 30_000   // 30ms
-    var dragPixelsPerStep: Double = 20.0   // 20px
-    var dragMinSteps: Int       = 10
+    public var dragPositionUs: UInt32  = 30_000   // 30ms
+    public var dragPressUs: UInt32     = 50_000   // 50ms
+    public var dragStepUs: UInt32      = 5_000    // 5ms
+    public var dragSettleUs: UInt32    = 30_000   // 30ms
+    public var dragPixelsPerStep: Double = 20.0   // 20px
+    public var dragMinSteps: Int       = 10
 
     // Scroll
-    var scrollPressUs: UInt32   = 10_000   // 10ms
-    var scrollTickUs: UInt32    = 20_000   // 20ms
+    public var scrollPressUs: UInt32   = 10_000   // 10ms
+    public var scrollTickUs: UInt32    = 20_000   // 20ms
 
     // Keyboard
-    var keyHoldUs: UInt32       = 30_000   // 30ms
-    var comboModUs: UInt32      = 10_000   // 10ms
+    public var keyHoldUs: UInt32       = 30_000   // 30ms
+    public var comboModUs: UInt32      = 10_000   // 10ms
 
     // Typing
-    var typeKeyUs: UInt32       = 20_000   // 20ms
-    var typeInterKeyUs: UInt32  = 20_000   // 20ms
-    var typeShiftUs: UInt32     = 10_000   // 10ms
-    var pasteSettleUs: UInt32   = 30_000   // 30ms
+    public var typeKeyUs: UInt32       = 20_000   // 20ms
+    public var typeInterKeyUs: UInt32  = 20_000   // 20ms
+    public var typeShiftUs: UInt32     = 10_000   // 10ms
+    public var pasteSettleUs: UInt32   = 30_000   // 30ms
 
     // Display
-    var cursorCropRadius: Int   = 150      // px
+    public var cursorCropRadius: Int   = 150      // px
+
+    public init() {}
 }
 
 // MARK: - Scroll Direction
 
-enum ScrollDirection: String {
+public enum ScrollDirection: String {
     case up, down, left, right
 
-    var buttonMask: Int {
+    public var buttonMask: Int {
         switch self {
         case .up:    return MouseButton.scrollUp.rawValue
         case .down:  return MouseButton.scrollDown.rawValue
@@ -63,55 +65,57 @@ enum ScrollDirection: String {
 
 // MARK: - Key Symbol Constants
 
-enum KeySym {
-    static let shiftLeft: UInt32 = 0xFFE1
-    static let shiftRight: UInt32 = 0xFFE2
-    static let ctrlLeft: UInt32 = 0xFFE3
-    static let ctrlRight: UInt32 = 0xFFE4
-    static let altLeft: UInt32 = 0xFFE9
-    static let altRight: UInt32 = 0xFFEA
-    static let metaLeft: UInt32 = 0xFFE7
-    static let metaRight: UInt32 = 0xFFE8
-    static let superLeft: UInt32 = 0xFFEB
-    static let superRight: UInt32 = 0xFFEC
-    static let tab: UInt32 = 0xFF09
-    static let returnKey: UInt32 = 0xFF0D
-    static let escape: UInt32 = 0xFF1B
-    static let backspace: UInt32 = 0xFF08
-    static let delete: UInt32 = 0xFFFF
-    static let home: UInt32 = 0xFF50
-    static let end: UInt32 = 0xFF57
-    static let pageUp: UInt32 = 0xFF55
-    static let pageDown: UInt32 = 0xFF56
-    static let arrowLeft: UInt32 = 0xFF51
-    static let arrowUp: UInt32 = 0xFF52
-    static let arrowRight: UInt32 = 0xFF53
-    static let arrowDown: UInt32 = 0xFF54
-    static let space: UInt32 = 0x0020
-    static let insert: UInt32 = 0xFF63
-    static let capsLock: UInt32 = 0xFFE5
-    static let numLock: UInt32 = 0xFF7F
-    static let scrollLock: UInt32 = 0xFF14
-    static let printScreen: UInt32 = 0xFF61
-    static let pause: UInt32 = 0xFF13
-    static let menu: UInt32 = 0xFF67
-    static let f1: UInt32 = 0xFFBE
-    static let f2: UInt32 = 0xFFBF
-    static let f3: UInt32 = 0xFFC0
-    static let f4: UInt32 = 0xFFC1
-    static let f5: UInt32 = 0xFFC2
-    static let f6: UInt32 = 0xFFC3
-    static let f7: UInt32 = 0xFFC4
-    static let f8: UInt32 = 0xFFC5
-    static let f9: UInt32 = 0xFFC6
-    static let f10: UInt32 = 0xFFC7
-    static let f11: UInt32 = 0xFFC8
-    static let f12: UInt32 = 0xFFC9
+public enum KeySym {
+    public static let shiftLeft: UInt32 = 0xFFE1
+    public static let shiftRight: UInt32 = 0xFFE2
+    public static let ctrlLeft: UInt32 = 0xFFE3
+    public static let ctrlRight: UInt32 = 0xFFE4
+    public static let altLeft: UInt32 = 0xFFE9
+    public static let altRight: UInt32 = 0xFFEA
+    public static let metaLeft: UInt32 = 0xFFE7
+    public static let metaRight: UInt32 = 0xFFE8
+    public static let superLeft: UInt32 = 0xFFEB
+    public static let superRight: UInt32 = 0xFFEC
+    public static let tab: UInt32 = 0xFF09
+    public static let returnKey: UInt32 = 0xFF0D
+    public static let escape: UInt32 = 0xFF1B
+    public static let backspace: UInt32 = 0xFF08
+    public static let delete: UInt32 = 0xFFFF
+    public static let home: UInt32 = 0xFF50
+    public static let end: UInt32 = 0xFF57
+    public static let pageUp: UInt32 = 0xFF55
+    public static let pageDown: UInt32 = 0xFF56
+    public static let arrowLeft: UInt32 = 0xFF51
+    public static let arrowUp: UInt32 = 0xFF52
+    public static let arrowRight: UInt32 = 0xFF53
+    public static let arrowDown: UInt32 = 0xFF54
+    public static let space: UInt32 = 0x0020
+    public static let insert: UInt32 = 0xFF63
+    public static let capsLock: UInt32 = 0xFFE5
+    public static let numLock: UInt32 = 0xFF7F
+    public static let scrollLock: UInt32 = 0xFF14
+    public static let printScreen: UInt32 = 0xFF61
+    public static let pause: UInt32 = 0xFF13
+    public static let menu: UInt32 = 0xFF67
+    public static let f1: UInt32 = 0xFFBE
+    public static let f2: UInt32 = 0xFFBF
+    public static let f3: UInt32 = 0xFFC0
+    public static let f4: UInt32 = 0xFFC1
+    public static let f5: UInt32 = 0xFFC2
+    public static let f6: UInt32 = 0xFFC3
+    public static let f7: UInt32 = 0xFFC4
+    public static let f8: UInt32 = 0xFFC5
+    public static let f9: UInt32 = 0xFFC6
+    public static let f10: UInt32 = 0xFFC7
+    public static let f11: UInt32 = 0xFFC8
+    public static let f12: UInt32 = 0xFFC9
 }
 
 // MARK: - Named Key → KeySym Resolution
 
-func namedKeyToKeysym(_ name: String) -> UInt32? {
+// A lookup table written as a switch: one branch per key name.
+// swiftlint:disable:next cyclomatic_complexity
+public func namedKeyToKeysym(_ name: String) -> UInt32? {
     switch name.lowercased() {
     case "shift", "lshift":      return KeySym.shiftLeft
     case "rshift":               return KeySym.shiftRight
@@ -164,7 +168,7 @@ func namedKeyToKeysym(_ name: String) -> UInt32? {
 
 // MARK: - Character → KeySym Resolution
 
-func charToKeysym(_ ch: Character) -> (keysym: UInt32, shift: Bool) {
+public func charToKeysym(_ ch: Character) -> (keysym: UInt32, shift: Bool) {
     guard let scalar = ch.unicodeScalars.first else { return (0, false) }
     let code = scalar.value
 
@@ -177,7 +181,7 @@ func charToKeysym(_ ch: Character) -> (keysym: UInt32, shift: Bool) {
             "^": 0x5E, "&": 0x26, "*": 0x2A, "(": 0x28, ")": 0x29,
             "_": 0x5F, "+": 0x2B, "{": 0x7B, "}": 0x7D, "|": 0x7C,
             ":": 0x3A, "\"": 0x22, "<": 0x3C, ">": 0x3E, "?": 0x3F,
-            "~": 0x7E,
+            "~": 0x7E
         ]
         if let sym = shiftedSymbols[ch] {
             return (sym, true)

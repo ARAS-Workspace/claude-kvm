@@ -1,6 +1,7 @@
-import Foundation
-import CoreGraphics
 import AppKit
+import ClaudeKVMCore
+import CoreGraphics
+import Foundation
 import Vision
 
 extension ClaudeKVMDaemon {
@@ -30,6 +31,7 @@ extension ClaudeKVMDaemon {
 
     // MARK: - Cursor Crop with Crosshair
 
+    // swiftlint:disable:next function_parameter_count
     func cropWithCrosshair(
         buffer: UnsafeRawBufferPointer,
         width: Int, height: Int,
@@ -57,13 +59,13 @@ extension ClaudeKVMDaemon {
         let cx = centerX - left
         let cy = centerY - top
         let crossSize = 12
-        for i in -crossSize...crossSize {
-            let hx = cx + i
+        for offset in -crossSize...crossSize {
+            let hx = cx + offset
             if hx >= 0, hx < cropW {
                 let off = (cy * cropW + hx) * 4
                 cropData[off] = 255; cropData[off+1] = 0; cropData[off+2] = 0; cropData[off+3] = 255
             }
-            let vy = cy + i
+            let vy = cy + offset
             if vy >= 0, vy < cropH {
                 let off = (vy * cropW + cx) * 4
                 cropData[off] = 255; cropData[off+1] = 0; cropData[off+2] = 0; cropData[off+3] = 255
@@ -86,6 +88,7 @@ extension ClaudeKVMDaemon {
 
     // MARK: - Crop Region to PNG
 
+    // swiftlint:disable:next function_parameter_count
     func cropRegionToPNG(
         buffer: UnsafeRawBufferPointer,
         fbWidth: Int, fbHeight: Int,

@@ -1,3 +1,4 @@
+import ClaudeKVMCore
 import Foundation
 
 final class InputController {

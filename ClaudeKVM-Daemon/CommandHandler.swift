@@ -1,3 +1,8 @@
+// swiftlint:disable file_length function_body_length cyclomatic_complexity identifier_name
+// The v1 command dispatcher: one switch over every method. Protocol v2 replaces
+// it with a table of handlers; these rules come back on with that rewrite.
+
+import ClaudeKVMCore
 import Foundation
 
 extension ClaudeKVMDaemon {
@@ -68,7 +73,7 @@ extension ClaudeKVMDaemon {
             case "screenshot":
                 guard let imageData = vnc.withFramebuffer({ buf, w, h -> Data? in
                     createPNGFromRGBA(buffer: buf, width: w, height: h)
-                }) ?? nil else {
+                }).flatMap({ $0 }) else {
                     throw VNCError.sendFailed("No framebuffer")
                 }
                 respond(.success(id: id, image: imageData.base64EncodedString(),
@@ -80,7 +85,7 @@ extension ClaudeKVMDaemon {
                 guard let imageData = vnc.withFramebuffer({ buf, w, h -> Data? in
                     cropWithCrosshair(buffer: buf, width: w, height: h,
                                       centerX: pos.x, centerY: pos.y, radius: input.timing.cursorCropRadius)
-                }) ?? nil else {
+                }).flatMap({ $0 }) else {
                     throw VNCError.sendFailed("No framebuffer")
                 }
                 respond(.success(id: id, image: imageData.base64EncodedString(),
@@ -380,7 +385,7 @@ extension ClaudeKVMDaemon {
             "type_inter_key_ms": Double(t.typeInterKeyUs) / 1000,
             "type_shift_ms": Double(t.typeShiftUs) / 1000,
             "paste_settle_ms": Double(t.pasteSettleUs) / 1000,
-            "cursor_crop_radius": Double(t.cursorCropRadius),
+            "cursor_crop_radius": Double(t.cursorCropRadius)
         ]
     }
 
@@ -400,3 +405,4 @@ extension ClaudeKVMDaemon {
         }
     }
 }
+// swiftlint:enable function_body_length cyclomatic_complexity identifier_name
