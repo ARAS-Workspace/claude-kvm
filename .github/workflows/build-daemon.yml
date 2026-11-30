@@ -81,9 +81,12 @@ jobs:
 
       # ── 3. Install tools ────────────────────────────────────
       # LibVNCClient and its OpenSSL come from Libraries/LibVNCClientKit;
-      # nothing but the project generator is installed.
+      # only the project generator and the linter are installed.
       - name: Install build dependencies
-        run: brew install xcodegen
+        run: brew install xcodegen swiftlint
+
+      - name: Lint
+        run: swiftlint lint --quiet
 
       - name: Verify LibVNCClientKit
         run: |
@@ -100,6 +103,14 @@ jobs:
           xcodebuild -resolvePackageDependencies \
             -project Claude-KVM-Daemon.xcodeproj \
             -scheme claude-kvm-daemon
+
+      - name: Test
+        run: |
+          xcodebuild \
+            -project Claude-KVM-Daemon.xcodeproj \
+            -scheme claude-kvm-daemon \
+            ARCHS=arm64 \
+            test
 
       - name: Build Release
         run: |
