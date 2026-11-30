@@ -30,7 +30,7 @@ public enum ProfileSelection: Equatable, Sendable {
         }
         return """
             This configuration sets VNC_* variables, which claude-kvm no longer reads: \
-            connections are named profiles and the password lives in the Keychain.
+            connections are named profiles, and the service keeps the password in a file only you can read.
             Create the profile once (it asks for the password):
               \(command)
             Then remove the VNC_* variables\(name == defaultName ? "." : " and set \(variable)=\(name).")

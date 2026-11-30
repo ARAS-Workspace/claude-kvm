@@ -1,7 +1,7 @@
 import Foundation
 
 /// A named target: where to connect and how. The password is not part of it;
-/// it lives in the Keychain under the profile's name.
+/// the service keeps it in a file of its own, named after the profile.
 public struct Profile: Codable, Equatable, Sendable {
     public var host: String
     public var port: Int
@@ -94,8 +94,8 @@ public struct Profile: Codable, Equatable, Sendable {
         Limit(field: "connect_timeout", value: \.connectTimeout, range: 1...120)
     ]
 
-    /// Whether `name` can name a profile: it is also a Keychain account and a
-    /// value of CLAUDE_KVM_PROFILE.
+    /// Whether `name` can name a profile: it is also the name of the file that
+    /// holds its password, and a value of CLAUDE_KVM_PROFILE.
     public static func isValidName(_ name: String) -> Bool {
         let punctuation = "._-".unicodeScalars
         let plain = name.unicodeScalars.allSatisfy { scalar in

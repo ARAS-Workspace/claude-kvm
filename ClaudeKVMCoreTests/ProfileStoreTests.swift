@@ -119,6 +119,73 @@ final class ProfileStoreTests: XCTestCase {
         )
     }
 
+    // MARK: - The password directory
+
+    private var passwords: PasswordDirectory {
+        PasswordDirectory(directory: PasswordDirectory.beside(profiles: url))
+    }
+
+    func testThePasswordDirectoryIsBesideTheProfiles() {
+        XCTAssertEqual(passwords.directory.path, directory.appendingPathComponent("kvm/passwords").path)
+    }
+
+    func testAStoredPasswordComesBackAndIsPrivate() throws {
+        try passwords.set("s3cret pass", for: "dev-vm")
+        XCTAssertEqual(try passwords.password(for: "dev-vm", profile: Profile(host: "h")), "s3cret pass")
+        XCTAssertTrue(passwords.hasPassword(for: "dev-vm"))
+        XCTAssertEqual(try mode(passwords.directory.appendingPathComponent("dev-vm").path), 0o600)
+        XCTAssertEqual(try mode(passwords.directory.path), 0o700)
+    }
+
+    func testAProfileWithoutAStoredPasswordHasNone() throws {
+        XCTAssertNil(try passwords.password(for: "dev-vm", profile: Profile(host: "h")))
+        XCTAssertFalse(passwords.hasPassword(for: "dev-vm"))
+    }
+
+    func testSettingAgainReplacesAndLeavesNothingBehind() throws {
+        try passwords.set("first", for: "dev-vm")
+        try passwords.set("second", for: "dev-vm")
+        XCTAssertEqual(try passwords.password(for: "dev-vm", profile: Profile(host: "h")), "second")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: passwords.directory.path), ["dev-vm"])
+    }
+
+    func testRemovingForgetsThePassword() throws {
+        try passwords.set("secret", for: "dev-vm")
+        try passwords.remove(for: "dev-vm")
+        XCTAssertFalse(passwords.hasPassword(for: "dev-vm"))
+        try passwords.remove(for: "dev-vm")
+    }
+
+    func testAPasswordIsOneLineAndNotEmpty() {
+        XCTAssertThrowsError(try passwords.set("", for: "dev-vm"))
+        XCTAssertThrowsError(try passwords.set("two\nlines", for: "dev-vm"))
+    }
+
+    func testANameCannotLeaveTheDirectory() {
+        for name in ["../escape", "a/b", ".hidden", ""] {
+            XCTAssertThrowsError(try passwords.set("secret", for: name), name) {
+                XCTAssertEqual($0 as? ProfileError, .invalidName(name))
+            }
+            XCTAssertFalse(passwords.hasPassword(for: name))
+        }
+    }
+
+    func testAStoredPasswordOthersCanReadIsRefused() throws {
+        try passwords.set("secret", for: "dev-vm")
+        let path = passwords.directory.appendingPathComponent("dev-vm").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
+        XCTAssertThrowsError(try passwords.password(for: "dev-vm", profile: Profile(host: "h")))
+    }
+
+    func testAPasswordFileOfTheProfileCountsOnlyInTheTestMode() throws {
+        let path = try write("from-file\n")
+        let profile = Profile(host: "127.0.0.1", passwordFile: path)
+        try passwords.set("from-directory", for: "t")
+        XCTAssertEqual(try passwords.password(for: "t", profile: profile), "from-directory")
+        let testMode = PasswordDirectory(directory: passwords.directory, allowsPasswordFile: true)
+        XCTAssertEqual(try testMode.password(for: "t", profile: profile), "from-file")
+    }
+
     func testThePasswordFileGivesItsFirstLine() throws {
         let path = try write("s3cret\nignored\n")
         let profile = Profile(host: "127.0.0.1", passwordFile: path)

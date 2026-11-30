@@ -6,13 +6,15 @@ import ArgumentParser
 import ClaudeKVMCore
 import Foundation
 
-@main
+/// The first generation: one VNC connection for one caller, driven over
+/// stdin and stdout. It is what runs when no subcommand is named, so the
+/// callers of 1.x keep working until `mcp` replaces them.
 struct ClaudeKVMDaemon: AsyncParsableCommand {
     /// Keep in sync with the `daemon-vX.Y.Z` release tag.
     static let daemonVersion = "1.0.3"
 
     static let configuration = CommandConfiguration(
-        commandName: "claude-kvm-daemon",
+        commandName: "v1",
         abstract: "Native VNC client daemon for Claude KVM (Apple Silicon)",
         discussion: """
              █████╗ ██████╗  █████╗ ███████╗
@@ -158,9 +160,7 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
               stderr  Verbose logs (-v) and errors ([ERROR] prefix).
               exit 0  Clean shutdown.
               exit 1  Connection failure, or connection lost for good.
-            """,
-        version: daemonVersion,
-        subcommands: [Serve.self]
+            """
     )
 
     // MARK: - VNC Connection

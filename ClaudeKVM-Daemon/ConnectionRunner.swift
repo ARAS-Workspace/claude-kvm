@@ -94,7 +94,9 @@ final class ConnectionRunner: @unchecked Sendable {
             return targets[target]?.attempt ?? 0
         }
         Task.detached { [self] in
-            let outcome = await attemptConnection(target, name: name, profile: profile)
+            let outcome = await TargetConnection.open(
+                name: name, profile: profile, passwords: passwords, verbose: verbose
+            )
             let current = lock.withLock { targets[target]?.attempt == attempt }
             guard current else {
                 if case .success(let bridge) = outcome { bridge.disconnect() }
@@ -109,34 +111,6 @@ final class ConnectionRunner: @unchecked Sendable {
                 log("\(target): connect failed (\(failure.code))")
                 server.post { $0.connectFailed(target: target, failure) }
             }
-        }
-    }
-
-    private func attemptConnection(
-        _ target: String, name: String, profile: Profile
-    ) async -> Result<VNCBridge, ConnectFailure> {
-        let password: String?
-        do {
-            password = try passwords.password(for: name, profile: profile)
-        } catch {
-            log("\(target): \(error)")
-            return .failure(.authentication)
-        }
-        if let failure = TCPProbe.failure(host: profile.host, port: profile.port, timeout: profile.connectTimeout) {
-            return .failure(failure)
-        }
-        var configuration = VNCConfiguration(
-            host: profile.host, port: profile.port, username: profile.username, password: password
-        )
-        configuration.connectTimeout = profile.connectTimeout
-        configuration.autoReconnect = false
-        let bridge = VNCBridge(config: configuration)
-        bridge.verbose = verbose
-        do {
-            try await bridge.connect()
-            return .success(bridge)
-        } catch {
-            return .failure(bridge.credentialsRequested ? .authentication : .other("handshake failed"))
         }
     }
 
