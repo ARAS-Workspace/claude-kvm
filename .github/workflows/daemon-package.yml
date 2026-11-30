@@ -157,27 +157,14 @@ jobs:
           ls -lR package
 
       # ── 6. Sign ──────────────────────────────────────────────
+      # sign.sh is the one way the daemon is signed, here, in build-daemon and on a developer's machine
       - name: Sign the binary
         run: |
           set -euo pipefail
+          .github/scripts/sign.sh "package/$NAME" "$KEYCHAIN_PATH"
           IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" \
             | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
-          [ -n "$IDENTITY" ] || { echo "::error::No Developer ID Application identity in the keychain"; exit 1; }
           echo "IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
-
-          codesign --force \
-            --sign "$IDENTITY" \
-            --identifier com.claude-kvm.daemon \
-            --options runtime \
-            --entitlements entitlements.plist \
-            --timestamp \
-            --keychain "$KEYCHAIN_PATH" \
-            "package/$NAME"
-
-          codesign --verify --strict --verbose=2 "package/$NAME"
-          codesign -dvv "package/$NAME" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority|Timestamp|Runtime Version)'
-          # The signed binary still runs and still knows its version
-          "package/$NAME" --version
 
       # ── 7. Archive, DMG, notarize ────────────────────────────
       # A bare binary cannot carry a stapled ticket. The DMG is notarized and stapled; the binary inside it, the same
