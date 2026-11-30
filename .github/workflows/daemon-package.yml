@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: read
     env:
-      TEAM_ID: 9C5SL5H7CM
+      TEAM_ID: GZUHTM7439
       NAME: claude-kvm-daemon
 
     steps:
