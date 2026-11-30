@@ -10,6 +10,7 @@
 //   MAC_SSH_KEY_FILE            the private key the Mac authorises
 //   MAC_SSH_KNOWN_HOSTS_FILE    the Mac's host key, as ssh-keyscan prints it
 //   CHAOS_SOAK_SECONDS          how long the quiet session at the end is held (default 0: skipped)
+//   CHAOS_DAEMON_LOG            where the service's own log is left, the password struck out (default: nowhere)
 // Without MAC_HOST the suite rehearses itself on this machine: the fake server of Tests/EndToEnd behind a relay.
 import { spawn } from 'node:child_process';
 import net from 'node:net';
@@ -119,8 +120,16 @@ async function connected(s, timeout) {
   return (await s.note(state('connected'), timeout))?.params ?? null;
 }
 
-await link.up();
-proc = spawn(DAEMON, ['serve', '--socket', socketPath, '--profiles', profilesPath]);
+try {
+  await link.up();
+} catch (error) {
+  // ssh has said why on its own line above
+  console.log(`FAIL  the link to the target comes up: ${error.message}`);
+  if (rfb) await rfb.stopServer();
+  cleanUp();
+  process.exit(1);
+}
+proc = spawn(DAEMON, ['serve', '--socket', socketPath, '--profiles', profilesPath, '--log']);
 let stderr = '';
 proc.stderr.on('data', (d) => { stderr += d; });
 const exited = new Promise((resolve) => proc.on('exit', (code, signal) => resolve({ code, signal })));
@@ -291,7 +300,9 @@ if (SOAK > 0) {
     if (!((await a.call('screenshot', { max_dimension: 400 })).result?.width > 0)) missed++;
   }
   check(`every look in ${SOAK} s is answered`, missed === 0, `${looks} looks, ${missed} missed`);
-  check('the connection never changed state', !a.notes.some((n) => n.method === 'state_changed'), JSON.stringify(a.notes.filter((n) => n.method === 'state_changed').map((n) => n.params.state)));
+  const changes = a.notes.filter((n) => n.method === 'state_changed');
+  check('the connection never changed state', changes.length === 0, `${changes.length} change(s)`);
+  for (const n of changes) console.log(`      ${n.params.state} (${n.params.reason ?? 'no reason'}${n.params.reason_detail ? `: ${n.params.reason_detail}` : ''})`);
 } else {
   skip('held session', 'CHAOS_SOAK_SECONDS is 0');
 }
@@ -319,6 +330,9 @@ const ex = await exited;
 check('SIGTERM ends the service cleanly', ex.code === 0, JSON.stringify(ex));
 await link.cut();
 if (rfb) await rfb.stopServer();
+if (process.env.CHAOS_DAEMON_LOG) {
+  fs.writeFileSync(process.env.CHAOS_DAEMON_LOG, stderr.split(password).join('<password>').split('not-the-password-0').join('<password>'));
+}
 cleanUp();
 
 console.log(`\n${passed}/${passed + failed} passed`);
