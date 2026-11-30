@@ -54,6 +54,9 @@ struct ProfileFields: ParsableArguments {
     @Option(name: .long, help: "Seconds one connection attempt may take. Default: 10.")
     var connectTimeout: Int?
 
+    @Option(name: .long, help: "Seconds a session keeps control without sending input. Default: 30.")
+    var controlIdle: Int?
+
     func apply(to profile: inout Profile) {
         if let host { profile.host = host }
         if let port { profile.port = port }
@@ -61,6 +64,17 @@ struct ProfileFields: ParsableArguments {
         if let maxDimension { profile.maxDimension = maxDimension }
         if let idleTimeout { profile.idleTimeout = idleTimeout }
         if let connectTimeout { profile.connectTimeout = connectTimeout }
+        if let controlIdle { profile.controlIdle = controlIdle }
+    }
+}
+
+/// A failure that is reported as it is. A ValidationError would be followed by
+/// the usage of the whole program, which says nothing about a wrong password.
+struct CommandFailure: Error, CustomStringConvertible {
+    let description: String
+
+    init(_ description: String) {
+        self.description = description
     }
 }
 
@@ -69,20 +83,20 @@ enum PasswordPrompt {
     static func read(for name: String, fromStandardInput: Bool) throws -> String {
         if fromStandardInput {
             guard let line = readLine(strippingNewline: true), !line.isEmpty else {
-                throw ValidationError("--password-stdin was given, but standard input held no password.")
+                throw CommandFailure("--password-stdin was given, but standard input held no password.")
             }
             return line
         }
         guard isatty(STDIN_FILENO) == 1 else {
-            throw ValidationError("There is no terminal to ask for the password at. Pass it with --password-stdin.")
+            throw CommandFailure("There is no terminal to ask for the password at. Pass it with --password-stdin.")
         }
         var buffer = [CChar](repeating: 0, count: 1024)
         guard readpassphrase("Password for '\(name)': ", &buffer, buffer.count, RPP_ECHO_OFF) != nil else {
-            throw ValidationError("The password could not be read.")
+            throw CommandFailure("The password could not be read.")
         }
         defer { buffer.withUnsafeMutableBytes { _ = memset_s($0.baseAddress, $0.count, 0, $0.count) } }
         let password = String(cString: buffer)
-        guard !password.isEmpty else { throw ValidationError("The password is empty. Use --no-password for none.") }
+        guard !password.isEmpty else { throw CommandFailure("The password is empty. Use --no-password for none.") }
         return password
     }
 }
@@ -104,7 +118,7 @@ extension ProfileCommand {
         var noPassword = false
 
         func run() throws {
-            guard let host = fields.host else { throw ValidationError("--host is required.") }
+            guard let host = fields.host else { throw CommandFailure("--host is required.") }
             var store = try location.store()
             var profile = Profile(host: host)
             fields.apply(to: &profile)
@@ -148,7 +162,7 @@ extension ProfileCommand {
             try store.set(profile, named: name)
             let changesPassword = password || passwordStdin
             guard profile != before || changesPassword || noPassword else {
-                throw ValidationError("Nothing to change: give a field, --password or --no-password.")
+                throw CommandFailure("Nothing to change: give a field, --password or --no-password.")
             }
             let newPassword = changesPassword
                 ? try PasswordPrompt.read(for: name, fromStandardInput: passwordStdin) : nil
@@ -193,7 +207,7 @@ extension ProfileCommand {
                 ("name", name), ("host", profile.host), ("port", String(profile.port)),
                 ("username", profile.username ?? "-"), ("password", stored ? "stored" : "none"),
                 ("max_dimension", String(profile.maxDimension)), ("idle_timeout", "\(profile.idleTimeout) s"),
-                ("connect_timeout", "\(profile.connectTimeout) s")
+                ("connect_timeout", "\(profile.connectTimeout) s"), ("control_idle", "\(profile.controlIdle) s")
             ]
             for (label, value) in rows {
                 print(label.padding(toLength: 17, withPad: " ", startingAt: 0) + value)

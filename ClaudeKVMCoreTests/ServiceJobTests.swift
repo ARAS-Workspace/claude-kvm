@@ -201,7 +201,7 @@ final class ServiceJobTests: XCTestCase {
         _ = send(session, "hello", ["protocol": .int(2)])
         _ = send(session, "attach", ["profile": "dev-vm"])
         let result = messages(send(session, "configure", ["reset": .bool(true)]), to: session).first?["result"]
-        XCTAssertEqual(result?["changed"], .array([]))
+        XCTAssertEqual(result?["changed"], .array(["reset"]))
     }
 
     func testConfigureRefusesWhatItDoesNotKnowOrCannotSet() {
@@ -211,6 +211,30 @@ final class ServiceJobTests: XCTestCase {
             let error = messages(send(session, "configure", params), to: session).first?["error"]
             XCTAssertEqual(error?["code"], "invalid_params", "\(params)")
         }
+    }
+
+    func testEverySettingSaysWhatItDoes() {
+        for setting in TimingSettings.settings {
+            XCTAssertNotEqual(setting.summary, setting.name, setting.name)
+            XCTAssertGreaterThan(setting.summary.count, 15, setting.name)
+        }
+        XCTAssertEqual(Set(TimingSettings.summaries.keys), Set(TimingSettings.settings.map(\.name)))
+    }
+
+    func testTheProfileSetsHowLongControlLasts() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ckvm-\(UUID().uuidString).json")
+        var store = try ProfileStore(url: url)
+        try store.add(Profile(host: "192.168.64.7", controlIdle: 120), named: "dev-vm")
+        core = ServiceCore(version: "2.0.0") { store }
+        let first = connectedSession()
+        let second = connectedSession()
+        let gesture = send(first, "key_tap", ["key": "a"], now: 0).jobs[0]
+        _ = core.jobFinished(gesture.id, .success(.object([:])), now: 1)
+        let denied = messages(send(second, "key_tap", ["key": "a"], now: 100), to: second).first?["error"]
+        XCTAssertEqual(denied?["code"], "not_controller", "thirty seconds have passed, the profile's 120 have not")
+        XCTAssertEqual(send(second, "key_tap", ["key": "a"], now: 122).jobs.count, 1)
+        let status = messages(send(first, "status", now: 123), to: first).first?["result"]
+        XCTAssertEqual(status?["control_idle"], .int(120))
     }
 
     func testResetReturnsToTheDefaults() {

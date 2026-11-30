@@ -9,6 +9,8 @@ public struct TimingSettings: Equatable, Sendable {
         public let name: String
         public let range: ClosedRange<Double>
         let value: WritableKeyPath<InputTiming, Double>
+
+        public var summary: String { TimingSettings.summaries[name] ?? name }
     }
 
     /// Milliseconds, except where the name says otherwise.
@@ -33,6 +35,28 @@ public struct TimingSettings: Equatable, Sendable {
         Setting(name: "cursor_crop_radius", range: 8...2000, value: \.cursorCropRadiusValue)
     ]
 
+    /// What each setting does, for the one who is asked to choose its value.
+    public static let summaries: [String: String] = [
+        "click_hold_ms": "How long a click holds the button down, in ms",
+        "double_click_gap_ms": "Pause between the two clicks of a double click, in ms",
+        "hover_settle_ms": "Wait after hover moves the cursor, in ms",
+        "drag_position_ms": "Wait at the start point before a drag presses, in ms",
+        "drag_press_ms": "How long a drag holds before it starts to move, in ms",
+        "drag_step_ms": "Pause between the points of a drag, in ms",
+        "drag_settle_ms": "Wait at the end point before a drag releases, in ms",
+        "drag_pixels_per_step": "Distance between the points of a drag, in native pixels",
+        "drag_min_steps": "Fewest points a drag is made of",
+        "scroll_press_ms": "How long each scroll tick is held, in ms",
+        "scroll_tick_ms": "Pause between scroll ticks, in ms",
+        "key_hold_ms": "How long a key tap holds the key down, in ms",
+        "combo_mod_ms": "Pause after each modifier of a key combo, in ms",
+        "type_key_ms": "How long each typed key is held, in ms",
+        "type_inter_key_ms": "Pause between typed characters, in ms",
+        "type_shift_ms": "Pause around Shift while typing, in ms",
+        "paste_settle_ms": "Wait between setting the clipboard and pasting, in ms",
+        "cursor_crop_radius": "Half the side of the cursor_crop picture, in native pixels"
+    ]
+
     public private(set) var timing = InputTiming()
 
     public init() {}
@@ -47,8 +71,9 @@ public struct TimingSettings: Equatable, Sendable {
     /// Applies the settings `params` names, or none of them. `reset` returns to
     /// the defaults first. Returns the names that were set.
     public mutating func apply(_ params: JSONValue) -> Result<[String], ProtocolError> {
-        var updated = params["reset"]?.boolValue == true ? InputTiming() : timing
-        var names: [String] = []
+        let reset = params["reset"]?.boolValue == true
+        var updated = reset ? InputTiming() : timing
+        var names: [String] = reset ? ["reset"] : []
         for setting in Self.settings {
             guard let given = params[setting.name] else { continue }
             guard let value = given.doubleValue, setting.range.contains(value) else {
@@ -60,7 +85,7 @@ public struct TimingSettings: Equatable, Sendable {
             updated[keyPath: setting.value] = value
             names.append(setting.name)
         }
-        guard !names.isEmpty || params["reset"]?.boolValue == true else {
+        guard !names.isEmpty else {
             return .failure(ProtocolError(.invalidParams, "configure names at least one timing setting, or reset."))
         }
         timing = updated

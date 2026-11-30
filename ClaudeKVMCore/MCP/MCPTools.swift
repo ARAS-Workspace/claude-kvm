@@ -128,7 +128,7 @@ public enum MCPTools {
             "max_dimension": field("integer", "Longest side of this session's view of the display, in pixels")
         ]
         for setting in TimingSettings.settings {
-            properties[setting.name] = field("number", "Timing of input on the target")
+            properties[setting.name] = field("number", setting.summary)
         }
         return tool(
             "configure",

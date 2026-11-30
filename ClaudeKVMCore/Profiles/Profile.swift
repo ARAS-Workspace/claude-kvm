@@ -13,6 +13,8 @@ public struct Profile: Codable, Equatable, Sendable {
     /// Seconds one connection attempt may take.
     public var connectTimeout: Int
     public var bitsPerSample: Int
+    /// Seconds a session keeps control of the target without sending input.
+    public var controlIdle: Int
     /// A file holding the password, for the foreground test mode only. The
     /// launchd service refuses a profile that carries one.
     public var passwordFile: String?
@@ -25,6 +27,7 @@ public struct Profile: Codable, Equatable, Sendable {
         idleTimeout: Int = 60,
         connectTimeout: Int = 10,
         bitsPerSample: Int = 8,
+        controlIdle: Int = 30,
         passwordFile: String? = nil
     ) {
         self.host = host
@@ -34,6 +37,7 @@ public struct Profile: Codable, Equatable, Sendable {
         self.idleTimeout = idleTimeout
         self.connectTimeout = connectTimeout
         self.bitsPerSample = bitsPerSample
+        self.controlIdle = controlIdle
         self.passwordFile = passwordFile
     }
 
@@ -43,6 +47,7 @@ public struct Profile: Codable, Equatable, Sendable {
         case idleTimeout = "idle_timeout"
         case connectTimeout = "connect_timeout"
         case bitsPerSample = "bits_per_sample"
+        case controlIdle = "control_idle"
         case passwordFile = "password_file"
     }
 
@@ -57,6 +62,7 @@ public struct Profile: Codable, Equatable, Sendable {
         idleTimeout = try container.decodeIfPresent(Int.self, forKey: .idleTimeout) ?? defaults.idleTimeout
         connectTimeout = try container.decodeIfPresent(Int.self, forKey: .connectTimeout) ?? defaults.connectTimeout
         bitsPerSample = try container.decodeIfPresent(Int.self, forKey: .bitsPerSample) ?? defaults.bitsPerSample
+        controlIdle = try container.decodeIfPresent(Int.self, forKey: .controlIdle) ?? defaults.controlIdle
         passwordFile = try container.decodeIfPresent(String.self, forKey: .passwordFile)
     }
 
@@ -91,7 +97,8 @@ public struct Profile: Codable, Equatable, Sendable {
         Limit(field: "port", value: \.port, range: 1...65535),
         Limit(field: "max_dimension", value: \.maxDimension, range: 320...8192),
         Limit(field: "idle_timeout", value: \.idleTimeout, range: 0...86_400),
-        Limit(field: "connect_timeout", value: \.connectTimeout, range: 1...120)
+        Limit(field: "connect_timeout", value: \.connectTimeout, range: 1...120),
+        Limit(field: "control_idle", value: \.controlIdle, range: 5...3600)
     ]
 
     /// Whether `name` can name a profile: it is also the name of the file that

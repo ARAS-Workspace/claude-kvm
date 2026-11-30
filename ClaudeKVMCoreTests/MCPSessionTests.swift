@@ -43,9 +43,47 @@ final class MCPSessionTests: MCPSessionTestCase {
 
     func testAnAbsentServiceAtStartupIsNotAnErrorUntilAToolIsCalled() {
         XCTAssertEqual(client("notifications/initialized", id: nil), [.connect])
-        XCTAssertEqual(session.serviceUnavailable(), [])
+        XCTAssertEqual(session.serviceUnavailable(), [.retry(after: 1)], "nothing is told to the client")
         XCTAssertEqual(call("status"), [.connect])
         XCTAssertTrue(text(toClient(session.serviceUnavailable()).first).contains("claude-kvm-daemon serve"))
+    }
+
+    func testASessionKeepsLookingForTheServiceWithLongerPauses() {
+        XCTAssertEqual(client("notifications/initialized", id: nil), [.connect])
+        var delays: [TimeInterval] = []
+        for _ in 0..<7 {
+            guard case .retry(let delay)? = session.serviceUnavailable().last else { return XCTFail("no retry") }
+            delays.append(delay)
+            XCTAssertEqual(session.retryTimerFired(), [.connect])
+        }
+        XCTAssertEqual(delays, [1, 2, 4, 8, 16, 30, 30])
+    }
+
+    func testALostServiceIsFoundAgainWithoutAToolCall() {
+        ready()
+        let effects = session.serviceClosed()
+        XCTAssertEqual(effects.last, .retry(after: 1))
+        XCTAssertEqual(session.retryTimerFired(), [.connect])
+        let hello = toService(session.serviceConnected()).first
+        let attach = toService(answer(hello, [:])).first
+        XCTAssertEqual(attach?["method"], "attach")
+        _ = answer(attach, connected)
+        XCTAssertEqual(toService(call("status")).first?["method"], "status", "attached again, no connect needed")
+        guard case .retry(let next)? = session.serviceClosed().last else { return XCTFail("no retry") }
+        XCTAssertEqual(next, 1, "the pauses start over once attached")
+    }
+
+    func testATimerThatFiresAfterTheSessionReconnectedDoesNothing() {
+        ready()
+        _ = session.serviceClosed()
+        XCTAssertEqual(call("status"), [.connect])
+        XCTAssertEqual(session.retryTimerFired(), [])
+    }
+
+    func testOnlyOneRetryIsPendingAtATime() {
+        ready()
+        XCTAssertEqual(session.serviceClosed().last, .retry(after: 1))
+        XCTAssertEqual(session.serviceUnavailable(), [])
     }
 
     func testACallThatArrivesWhileTheStartupAttachRunsWaitsForIt() {

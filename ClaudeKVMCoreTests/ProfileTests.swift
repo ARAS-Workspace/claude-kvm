@@ -34,6 +34,9 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(field(Profile(host: "h", idleTimeout: -1)), "idle_timeout")
         XCTAssertEqual(field(Profile(host: "h", connectTimeout: 0)), "connect_timeout")
         XCTAssertEqual(field(Profile(host: "h", bitsPerSample: 6)), "bits_per_sample")
+        XCTAssertEqual(field(Profile(host: "h", controlIdle: 4)), "control_idle")
+        XCTAssertEqual(field(Profile(host: "h", controlIdle: 3601)), "control_idle")
+        XCTAssertEqual(Profile(host: "h").controlIdle, 30)
         XCTAssertNil(Profile(host: "h", idleTimeout: 0, bitsPerSample: 5).problem())
     }
 

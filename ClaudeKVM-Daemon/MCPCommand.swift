@@ -68,6 +68,10 @@ final class MCPBridge: @unchecked Sendable {
                     if service >= 0 { UnixSocket.writeLine(service, line) }
                 case .connect:
                     Thread.detachNewThread { [self] in connect() }
+                case .retry(let delay):
+                    DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
+                        step { $0.retryTimerFired() }
+                    }
                 }
             }
         }

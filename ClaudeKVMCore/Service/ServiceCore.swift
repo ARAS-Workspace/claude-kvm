@@ -86,7 +86,7 @@ public struct ServiceCore {
         let profileName: String
         let profile: Profile
         var machine: ConnectionMachine
-        var arbiter = ControlArbiter()
+        var arbiter: ControlArbiter
         var sessions: Set<Session> = []
         var timing = TimingSettings()
         var waitingTake: WaitingTake?
@@ -178,7 +178,8 @@ public struct ServiceCore {
         var state = targets[target] ?? TargetState(
             profileName: name,
             profile: profile,
-            machine: ConnectionMachine(idleTimeout: TimeInterval(profile.idleTimeout))
+            machine: ConnectionMachine(idleTimeout: TimeInterval(profile.idleTimeout)),
+            arbiter: ControlArbiter(idleRelease: TimeInterval(profile.controlIdle))
         )
         state.sessions.insert(session)
         let actions = state.machine.sessionAttached()
@@ -218,6 +219,7 @@ public struct ServiceCore {
             "controller": .string(state.arbiter.role(of: session, now: now).rawValue),
             "sessions": .int(state.sessions.count),
             "max_dimension": .int(state.profile.maxDimension),
+            "control_idle": .int(state.profile.controlIdle),
             "retry_in_ms": state.machine.retryDelay.map { .int(Int($0 * 1000)) } ?? .null,
             "reason": state.machine.lastFailure.map { .string($0.code) } ?? .null
         ])

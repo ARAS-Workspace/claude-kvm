@@ -13,6 +13,8 @@ public struct MCPSession {
         case toService(String)
         /// Open the socket to the service, then report how it went.
         case connect
+        /// Call `retryTimerFired` after this long.
+        case retry(after: TimeInterval)
     }
 
     enum Link: Equatable {
@@ -57,6 +59,8 @@ public struct MCPSession {
     var maxDimensionOverride: Int?
     var status: [String: JSONValue] = [:]
     var clientInitialized = false
+    private var backoff = RetryBackoff()
+    private var retryPending = false
 
     public init(version: String, environment: [String: String]) {
         self.version = version
@@ -149,7 +153,23 @@ public struct MCPSession {
     /// The socket could not be opened.
     public mutating func serviceUnavailable() -> [Effect] {
         link = .down
-        return failQueued(Self.serviceDown)
+        return failQueued(Self.serviceDown) + scheduleRetry()
+    }
+
+    /// A session that lost the service, or never found it, keeps looking for
+    /// it in the background, so that it is attached again by the time it is
+    /// next asked for something.
+    private mutating func scheduleRetry() -> [Effect] {
+        guard clientInitialized, !retryPending else { return [] }
+        retryPending = true
+        return [.retry(after: backoff.next())]
+    }
+
+    public mutating func retryTimerFired() -> [Effect] {
+        retryPending = false
+        guard link == .down else { return [] }
+        link = .connecting
+        return [.connect]
     }
 
     /// The socket closed: every call in flight fails, and the next one reconnects.
@@ -161,7 +181,7 @@ public struct MCPSession {
             if case .call(let client, _)? = pending[id] { effects.append(.toClient(Self.toolError(id: client, lost))) }
         }
         pending = [:]
-        return effects + failQueued(lost)
+        return effects + failQueued(lost) + scheduleRetry()
     }
 
     public mutating func service(line: String) -> [Effect] {
@@ -207,6 +227,7 @@ public struct MCPSession {
             return failQueued(message)
         case .success(let status):
             link = .ready
+            backoff.reset()
             adopt(status)
             let calls = queued
             queued = []
