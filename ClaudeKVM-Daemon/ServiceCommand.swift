@@ -1,0 +1,166 @@
+import ArgumentParser
+import ClaudeKVMCore
+import Foundation
+
+/// `claude-kvm-daemon service`: the launchd agent that starts the service on demand.
+struct ServiceCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "service",
+        abstract: "Install, remove and inspect the launchd agent that runs the service.",
+        discussion: """
+            Installed, the service needs no terminal: launchd holds its socket and
+            starts it when a session connects; it exits when no session and no
+            target is left. install copies this program to a place of its own, so
+            the service keeps running the copy until install is run again.
+
+            The first time the service reaches a target on your local network,
+            macOS asks whether to allow it, or lists it switched off under
+            System Settings > Privacy & Security > Local Network.
+            """,
+        subcommands: [Install.self, Uninstall.self, Status.self, Print.self]
+    )
+
+    /// Runs launchctl and returns its exit status and what it printed.
+    static func launchctl(_ arguments: String...) -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do { try process.run() } catch { return (-1, "\(error)") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(bytes: data, encoding: .utf8) ?? "")
+    }
+
+    static var domain: String { "gui/\(getuid())" }
+    static var target: String { "\(domain)/\(ServiceAgent.label)" }
+
+    /// What launchd says of the agent; nil when it is not loaded.
+    static func loaded() -> String? {
+        let result = launchctl("print", target)
+        return result.status == 0 ? result.output : nil
+    }
+
+    static func unload() throws {
+        guard loaded() != nil else { return }
+        let result = launchctl("bootout", target)
+        guard result.status == 0 else {
+            let said = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw CommandFailure("launchd did not unload the agent: \(said)")
+        }
+        // bootout returns before the job is gone; a bootstrap right after it fails.
+        for _ in 0..<50 where loaded() != nil { usleep(100_000) }
+    }
+}
+
+extension ServiceCommand {
+    struct Install: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Install the agent, or install it again with this program."
+        )
+
+        func run() throws {
+            do { try install() } catch let failure as CommandFailure {
+                FileHandle.standardError.write(Data("Error: \(failure)\n".utf8))
+                throw ExitCode.failure
+            }
+        }
+
+        private func install() throws {
+            let agent = ServiceAgent()
+            let files = FileManager.default
+            guard let source = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
+                throw CommandFailure("This program could not find its own file.")
+            }
+            if ServiceCommand.loaded() == nil, let descriptor = try? UnixSocket.connect(path: agent.socketURL.path) {
+                close(descriptor)
+                throw CommandFailure("A service is running in a terminal on \(agent.socketURL.path). Stop it first.")
+            }
+            try ServiceCommand.unload()
+
+            if source.path != agent.programURL.path {
+                let directory = agent.programURL.deletingLastPathComponent()
+                try files.createDirectory(
+                    at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+                )
+                try? files.removeItem(at: agent.programURL)
+                try files.copyItem(at: source, to: agent.programURL)
+                try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agent.programURL.path)
+            }
+            for directory in [agent.plistURL, agent.logURL].map({ $0.deletingLastPathComponent() }) {
+                try files.createDirectory(at: directory, withIntermediateDirectories: true)
+            }
+            try agent.plist().write(to: agent.plistURL, options: .atomic)
+            unlink(agent.socketURL.path)
+
+            let result = ServiceCommand.launchctl("bootstrap", ServiceCommand.domain, agent.plistURL.path)
+            guard result.status == 0 else {
+                let said = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                throw CommandFailure("launchd did not load the agent: \(said)")
+            }
+            print("""
+                The service is installed and starts when a session connects.
+                  agent    \(agent.plistURL.path)
+                  program  \(agent.programURL.path)
+                  socket   \(agent.socketURL.path)
+                  log      \(agent.logURL.path)
+                The first time it reaches a target on your local network, macOS may ask
+                to allow it: System Settings > Privacy & Security > Local Network.
+                """)
+        }
+    }
+
+    struct Uninstall: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Stop the service and remove the agent. Profiles and passwords stay."
+        )
+
+        func run() throws {
+            let agent = ServiceAgent()
+            do { try ServiceCommand.unload() } catch let failure as CommandFailure {
+                FileHandle.standardError.write(Data("Error: \(failure)\n".utf8))
+                throw ExitCode.failure
+            }
+            let files = FileManager.default
+            let installed = files.fileExists(atPath: agent.plistURL.path)
+            try? files.removeItem(at: agent.plistURL)
+            try? files.removeItem(at: agent.programURL)
+            unlink(agent.socketURL.path)
+            print(installed ? "The service is removed." : "The service was not installed.")
+        }
+    }
+
+    struct Status: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Say whether the agent is installed and running.")
+
+        func run() {
+            let agent = ServiceAgent()
+            let installed = FileManager.default.fileExists(atPath: agent.plistURL.path)
+            guard let description = ServiceCommand.loaded() else {
+                print(installed ? "installed, but not loaded: run service install again" : "not installed")
+                return
+            }
+            if let process = ServiceAgent.processID(inLaunchdDescription: description) {
+                print("installed; running (pid \(process))")
+            } else {
+                print("installed; idle, starts when a session connects")
+            }
+            print("  program  \(agent.programURL.path)")
+            print("  log      \(agent.logURL.path)")
+        }
+    }
+
+    struct Print: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Print the agent's plist as install would write it. Changes nothing."
+        )
+
+        func run() throws {
+            let agent = ServiceAgent()
+            FileHandle.standardError.write(Data("# \(agent.plistURL.path)\n".utf8))
+            FileHandle.standardOutput.write(try agent.plist())
+        }
+    }
+}

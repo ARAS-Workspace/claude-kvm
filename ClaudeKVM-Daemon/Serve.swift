@@ -21,6 +21,10 @@ struct Serve: ParsableCommand {
             reconnects for as long as one is attached, and closes the connection
             when none has been for the profile's idle time. Coordinates, sizes and
             text boxes are in the target's own pixels.
+
+            Started by launchd (--launchd; see the service subcommand) it takes
+            its socket from launchd and exits when nothing has needed it for a
+            while; launchd starts it again for the next session.
             """
     )
 
@@ -35,6 +39,22 @@ struct Serve: ParsableCommand {
 
     @Flag(name: .long, help: "Also log every VNC handshake and state change. Implies --log.")
     var trace = false
+
+    @Flag(name: .long, help: "Take the socket from launchd, which started this service, and exit when idle.")
+    var launchd = false
+
+    @Option(
+        name: .long,
+        help: "Exit after this many seconds without a session or a target. Default: never; 10 with --launchd."
+    )
+    var idleExit: Double?
+
+    func validate() throws {
+        if launchd, socket != nil || profiles != nil {
+            throw ValidationError("--launchd takes its socket from launchd and reads the user's profiles.")
+        }
+        if let idleExit, idleExit < 0 { throw ValidationError("--idle-exit must not be negative.") }
+    }
 
     private static let clock: DateFormatter = {
         let formatter = DateFormatter()
@@ -54,15 +74,17 @@ struct Serve: ParsableCommand {
 
         // Fail now, not on the first attach, when the profiles cannot be read.
         _ = try ProfileStore(url: profilesURL, allowsPasswordFile: testMode)
-        try FileManager.default.createDirectory(
-            at: URL(fileURLWithPath: socketPath).deletingLastPathComponent(),
-            withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-        )
+        let listener: Int32
+        do { listener = try self.listener(at: socketPath) } catch let failure as CommandFailure {
+            FileHandle.standardError.write(Data("Error: \(failure)\n".utf8))
+            throw ExitCode.failure
+        }
 
         let core = ServiceCore(version: ClaudeKVMDaemon.daemonVersion) {
             try ProfileStore(url: profilesURL, allowsPasswordFile: testMode)
         }
-        let server = try SocketServer(listener: UnixSocket.listen(path: socketPath), core: core, log: log)
+        let server = try SocketServer(listener: listener, core: core, log: log)
+        server.idleExit = (idleExit ?? (launchd ? ServiceAgent.idleExit : nil)).map { IdleExit(after: $0) }
         let passwords = PasswordDirectory(
             directory: PasswordDirectory.beside(profiles: profilesURL), allowsPasswordFile: testMode
         )
@@ -80,10 +102,34 @@ struct Serve: ParsableCommand {
         }
         defer { signals.forEach { $0.cancel() } }
 
-        log("listening on \(socketPath)\(testMode ? " (test mode, profiles: \(profilesURL.path))" : "")")
+        let mode = launchd ? " (started by launchd)" : testMode ? " (test mode, profiles: \(profilesURL.path))" : ""
+        log("listening on \(socketPath)\(mode)")
         server.run()
         runner.shutDown()
-        unlink(socketPath)
-        log("stopped")
+        // launchd keeps its socket for the next session; ours goes with us.
+        if !launchd { unlink(socketPath) }
+        log(server.exitedIdle ? "stopped: nothing has needed the service" : "stopped")
+    }
+
+    /// The socket to serve on: launchd's, or one made at `path`.
+    private func listener(at path: String) throws -> Int32 {
+        if launchd {
+            guard let descriptor = try UnixSocket.activated(name: ServiceAgent.socketName).first else {
+                throw CommandFailure("launchd holds no socket for this service.")
+            }
+            return descriptor
+        }
+        let agent = ServiceAgent()
+        if path == agent.socketURL.path, FileManager.default.fileExists(atPath: agent.plistURL.path) {
+            throw CommandFailure("""
+                The service is installed and launchd holds \(path). \
+                It starts on its own; remove it with 'service uninstall', or name another --socket.
+                """)
+        }
+        try FileManager.default.createDirectory(
+            at: URL(fileURLWithPath: path).deletingLastPathComponent(),
+            withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+        )
+        return try UnixSocket.listen(path: path)
     }
 }

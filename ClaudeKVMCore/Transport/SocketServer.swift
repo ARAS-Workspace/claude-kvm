@@ -26,6 +26,11 @@ public final class SocketServer {
     /// Called on the server's thread when control is to move by force: the
     /// timers to start, and the jobs to stop at their next step.
     public var onControl: ([ServiceCore.Takeover], [UInt64]) -> Void = { _, _ in }
+    /// When set, `run` returns once the service has had no session and no
+    /// target for that long. Set it before `run`.
+    public var idleExit: IdleExit?
+    /// True when `run` returned because the service was idle.
+    public private(set) var exitedIdle = false
 
     public init(listener: Int32, core: ServiceCore, log: @escaping (String) -> Void = { _ in }) throws {
         self.listener = listener
@@ -76,9 +81,14 @@ public final class SocketServer {
             var polled = [pollfd(fd: wake[0], events: Int16(POLLIN), revents: 0),
                           pollfd(fd: listener, events: Int16(POLLIN), revents: 0)]
             polled += clients.keys.sorted().map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
-            let ready = poll(&polled, nfds_t(polled.count), -1)
+            guard let timeout = pollTimeout() else {
+                exitedIdle = true
+                return
+            }
+            let ready = poll(&polled, nfds_t(polled.count), timeout)
             if ready < 0, errno == EINTR { continue }
-            guard ready > 0 else { return }
+            guard ready >= 0 else { return }
+            if ready == 0 { continue }
             if polled[0].revents != 0 {
                 // What was posted may have closed clients: poll again before reading.
                 guard drainInbox() else { return }
@@ -89,6 +99,16 @@ public final class SocketServer {
                 readFrom(entry.fd)
             }
         }
+    }
+
+    /// How long `poll` may wait, in ms; -1 for ever. Nil when it is time to exit.
+    private func pollTimeout() -> Int32? {
+        guard var idle = idleExit else { return -1 }
+        let now = Self.now()
+        let due = idle.check(busy: !clients.isEmpty || !core.targetNames.isEmpty, now: now)
+        idleExit = idle
+        guard !due else { return nil }
+        return idle.remaining(now: now).map { Int32(($0 * 1000).rounded(.up)) + 1 } ?? -1
     }
 
     private func acceptClient() {
