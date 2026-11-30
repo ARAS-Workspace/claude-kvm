@@ -149,6 +149,11 @@ jobs:
           npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
           claude --version
 
+      # The film of the run. It needs a permission only a person can give on the Mac; without it the run goes
+      # on and says so.
+      - name: Start recording the Mac's screen
+        run: Tests/Agent/record.sh start "$E2E/ssh_config"
+
       # The agent has the six tools of the daemon's MCP server and nothing else: no shell, no files, no web.
       # What it reads off the Mac's screen can make it do nothing on this runner.
       - name: The agent plays
@@ -167,14 +172,24 @@ jobs:
             < /dev/null \
             | node "$GITHUB_WORKSPACE/Tests/Agent/narrate.mjs" "$GITHUB_WORKSPACE/build/agent"
 
-      # Not the agent's word for it: the game it saved, read off the Mac.
+      - name: Stop recording and fetch the film
+        if: always()
+        run: |
+          if [ -f "$E2E/ssh_config" ]; then Tests/Agent/record.sh stop "$E2E/ssh_config" build/agent/recording.mp4; fi
+
+      # Not the agent's word for it: the game it saved, read off the Mac. Chess keeps a game as a property list
+      # whose Moves are one per line, from square to square.
       - name: Read the saved game off the Mac
         run: |
           set -euo pipefail
-          ssh -F "$E2E/ssh_config" mac 'ls -l ~/claude-kvm-e2e/; cat ~/claude-kvm-e2e/chess-game* 2>/dev/null' | tee build/agent/saved-game.txt
-          moves=$(grep -a -o -E '(^|[[:space:]])[1-9][0-9]*\.[[:space:]]*[A-Za-z]' build/agent/saved-game.txt | wc -l | tr -d ' ')
-          echo "numbered moves in the saved game: $moves"
-          [ "$moves" -ge 3 ] || { echo "::error::the saved game holds $moves numbered move(s), expected at least 3"; exit 1; }
+          ssh -F "$E2E/ssh_config" mac 'cat ~/claude-kvm-e2e/chess-game.game' > build/agent/chess-game.game
+          plutil -extract Moves raw -o build/agent/moves.txt build/agent/chess-game.game
+          plutil -extract Position raw -o build/agent/position.txt build/agent/chess-game.game
+          moves=$(grep -c -E '^[a-h][1-8][a-h][1-8]' build/agent/moves.txt || true)
+          echo "moves: $(grep -E '^[a-h][1-8][a-h][1-8]' build/agent/moves.txt | tr '\n' ' ')"
+          echo "position: $(cat build/agent/position.txt)"
+          # Three of White's and Black's answer to at least the first two
+          [ "$moves" -ge 5 ] || { echo "::error::the saved game holds $moves move(s), expected at least 5"; exit 1; }
 
       - name: Summary
         if: always()
@@ -183,12 +198,17 @@ jobs:
             echo "### Agent plays chess — claude-kvm-daemon at ${GITHUB_SHA:0:7}"
             echo ""
             if [ -f build/agent/steps.md ]; then cat build/agent/steps.md; else echo "The agent did not run."; fi
-            if [ -f build/agent/saved-game.txt ]; then
+            if [ -f build/agent/moves.txt ]; then
               echo ""
               echo "#### The saved game, read off the Mac"
-              echo '```'
-              cat build/agent/saved-game.txt
-              echo '```'
+              echo ""
+              echo "Moves: \`$(grep -E '^[a-h][1-8][a-h][1-8]' build/agent/moves.txt | tr '\n' ' ' | sed 's/ $//')\`"
+              echo ""
+              echo "Position: \`$(cat build/agent/position.txt 2> /dev/null)\`"
+            fi
+            if [ -s build/agent/recording.mp4 ]; then
+              echo ""
+              echo "The film of the run is \`recording.mp4\` in the \`e2e-agent-output\` artifact."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
