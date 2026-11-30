@@ -164,9 +164,3 @@ final class SocketServerTests: XCTestCase {
         XCTAssertNil(client.next())
     }
 }
-
-extension JSONValue: ExpressibleByDictionaryLiteral {
-    public init(dictionaryLiteral elements: (String, JSONValue)...) {
-        self = .object(Dictionary(elements) { _, last in last })
-    }
-}

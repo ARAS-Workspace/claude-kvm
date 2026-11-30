@@ -1,0 +1,87 @@
+import ClaudeKVMCore
+import XCTest
+
+/// The session's own life: MCP itself, and reaching the service.
+final class MCPSessionTests: MCPSessionTestCase {
+    // MARK: - MCP
+
+    func testInitializeNeedsNoService() {
+        let reply = toClient(client("initialize", ["protocolVersion": "2025-06-18"])).first?["result"]
+        XCTAssertEqual(reply?["protocolVersion"], "2025-06-18")
+        XCTAssertEqual(reply?["serverInfo"]?["name"], "claude-kvm")
+        XCTAssertEqual(reply?["capabilities"]?["tools"]?["listChanged"], .bool(true))
+    }
+
+    func testTheToolsAreListedBeforeTheTargetIsKnown() {
+        let tools = toClient(client("tools/list")).first?["result"]?["tools"]?.arrayValue ?? []
+        XCTAssertEqual(
+            tools.compactMap { $0["name"]?.stringValue },
+            ["vnc_command", "action_queue", "status", "reconnect", "take_control", "configure"]
+        )
+        XCTAssertEqual(tools.first?["description"]?.stringValue?.contains("known once the target is connected"), true)
+        XCTAssertNil(tools.first { $0["name"] == "task_complete" })
+    }
+
+    func testNotificationsAndUnknownMethods() {
+        XCTAssertEqual(client("notifications/initialized", id: nil), [])
+        XCTAssertEqual(toClient(client("resources/list")).first?["error"]?["code"], .int(-32601))
+        XCTAssertEqual(toClient(session.client(line: "{nope")).first?["error"]?["code"], .int(-32700))
+        XCTAssertEqual(toClient(call("task_complete")).first?["error"]?["code"], .int(-32602))
+    }
+
+    // MARK: - Reaching the service
+
+    func testTheFirstToolCallConnectsAndIsAnsweredAfterAttach() {
+        let effects = attach(after: call("status", id: 7))
+        let request = toService(effects).first
+        XCTAssertEqual(request?["method"], "status")
+        let reply = toClient(answer(request, connected)).first
+        XCTAssertEqual(reply?["id"], .int(7))
+        XCTAssertTrue(text(reply).contains("state: connected"))
+        XCTAssertTrue(text(reply).contains("display: 1280×800 (native 2560×1600)"))
+    }
+
+    func testCallsThatArriveWhileConnectingWaitTheirTurn() {
+        let first = call("status", id: 1)
+        XCTAssertEqual(call("take_control", id: 2), [])
+        let sent = toService(attach(after: first))
+        XCTAssertEqual(sent.map { $0["method"] }, ["status", "take_control"])
+    }
+
+    func testAServiceThatIsNotRunningIsExplained() {
+        XCTAssertEqual(call("status"), [.connect])
+        let reply = toClient(session.serviceUnavailable()).first
+        XCTAssertEqual(reply?["result"]?["isError"], .bool(true))
+        XCTAssertTrue(text(reply).contains("claude-kvm-daemon serve"))
+        XCTAssertEqual(call("status"), [.connect])
+    }
+
+    func testAMissingProfileNamesTheCommandThatCreatesIt() {
+        XCTAssertEqual(call("status"), [.connect])
+        let hello = toService(session.serviceConnected()).first
+        let attach = toService(answer(hello, [:])).first
+        let reply = toClient(refuse(attach, "unknown_profile")).first
+        XCTAssertTrue(text(reply).contains("claude-kvm-daemon profile add dev-vm"))
+        let again = toService(call("status")).first
+        XCTAssertEqual(again?["method"], "attach")
+    }
+
+    func testLegacyVariablesAreTurnedIntoTheCommand() {
+        session = MCPSession(version: "2.0.0", environment: ["VNC_HOST": "192.168.64.7", "VNC_PASSWORD": "hunter2"])
+        XCTAssertEqual(session.profile, "default")
+        _ = call("status")
+        let attach = toService(answer(toService(session.serviceConnected()).first, [:])).first
+        let message = text(toClient(refuse(attach, "unknown_profile")).first)
+        XCTAssertTrue(message.contains("profile add default --host 192.168.64.7"))
+        XCTAssertFalse(message.contains("hunter2"))
+    }
+
+    func testALostServiceFailsWhatWasInFlightAndTheNextCallReconnects() {
+        ready()
+        _ = call("vnc_command", ["action": "screenshot"], id: 5)
+        let reply = toClient(session.serviceClosed()).first
+        XCTAssertEqual(reply?["id"], .int(5))
+        XCTAssertEqual(reply?["result"]?["isError"], .bool(true))
+        XCTAssertEqual(call("status"), [.connect])
+    }
+}

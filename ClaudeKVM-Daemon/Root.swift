@@ -10,6 +10,7 @@ struct Root: AsyncParsableCommand {
         abstract: "Native VNC client daemon for Claude KVM (Apple Silicon)",
         discussion: """
             serve     the service sessions attach to (protocol v2)
+            mcp       an MCP server on stdin and stdout, one per session
             profile   the named targets and their passwords
             v1        the first generation, over stdin and stdout; runs when no
                       subcommand is named
@@ -17,7 +18,7 @@ struct Root: AsyncParsableCommand {
             Licensed under GPL-3.0-or-later - see LICENSE file for details.
             """,
         version: ClaudeKVMDaemon.daemonVersion,
-        subcommands: [Serve.self, ProfileCommand.self, ClaudeKVMDaemon.self],
+        subcommands: [Serve.self, MCPCommand.self, ProfileCommand.self, ClaudeKVMDaemon.self],
         defaultSubcommand: ClaudeKVMDaemon.self
     )
 }
