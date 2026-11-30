@@ -14,7 +14,7 @@ if [[ -z "$DAEMON" || ! -x "$DAEMON" ]]; then
 fi
 DAEMON="$(cd "$(dirname "$DAEMON")" && pwd)/$(basename "$DAEMON")"
 
-SUITES=(serve-check profile-check mcp-check idle-exit-check serve-requests-check serve-vnc-check)
+SUITES=(serve-check profile-check mcp-check idle-exit-check serve-requests-check serve-vnc-check outage-check)
 failed=0
 for suite in "${SUITES[@]}"; do
     echo "== ${suite}"

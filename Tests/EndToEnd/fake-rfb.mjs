@@ -42,6 +42,15 @@ function fbRect(x, y, w, h) {
 }
 // A frozen server keeps its sockets open and answers nothing: a paused or sleeping machine.
 let frozen = false;
+// How the server misbehaves, for the outage suite:
+//   'mute'   accepts a connection and never says a word, not even its greeting
+//   'drop'   completes the handshake and closes when the first whole frame is asked for
+//   'stall'  answers a request for a whole frame with half of it, and then nothing
+let fault = null;
+// Every connection accepted before `greetLateUntil` gets its greeting `greetLate` ms late. A window rather
+// than a count: the daemon makes a probe connection before the real one, and both must be slow.
+let greetLate = 0;
+let greetLateUntil = 0;
 function desktopSize(w, h) {
   const b = Buffer.alloc(16);
   b[0] = 0; b.writeUInt16BE(1, 2); b.writeUInt16BE(w, 8); b.writeUInt16BE(h, 10); b.writeInt32BE(-223, 12);
@@ -55,7 +64,9 @@ function handle(sock) {
   let buf = Buffer.alloc(0);
   let stage = 'version';
   let challenge = null;
-  sock.write('RFB 003.008\n');
+  if (fault === 'mute') return;
+  if (Date.now() < greetLateUntil) { setTimeout(() => { if (!sock.destroyed) sock.write('RFB 003.008\n'); }, greetLate); }
+  else sock.write('RFB 003.008\n');
   const take = (n) => { const b = buf.subarray(0, n); buf = buf.subarray(n); return b; };
   sock.on('data', (d) => {
     if (frozen) return;
@@ -86,7 +97,7 @@ function handle(sock) {
         const t = buf[0];
         if (t === 0) { if (buf.length < 20) return; take(20); }
         else if (t === 2) { if (buf.length < 4) return; const n = buf.readUInt16BE(2); if (buf.length < 4 + 4 * n) return; take(4 + 4 * n); }
-        else if (t === 3) { if (buf.length < 10) return; const m = take(10); if (m[1] === 0) { const w = m.readUInt16BE(6), h = m.readUInt16BE(8); sock.write(w >= size.w && h >= size.h ? fbUpdate(size.w, size.h) : fbRect(m.readUInt16BE(2), m.readUInt16BE(4), w, h)); } }
+        else if (t === 3) { if (buf.length < 10) return; const m = take(10); if (m[1] === 0) { const w = m.readUInt16BE(6), h = m.readUInt16BE(8); if (fault === 'drop') { sock.destroy(); return; } if (fault === 'stall') { const whole = fbUpdate(size.w, size.h); sock.write(whole.subarray(0, whole.length >> 1)); return; } sock.write(w >= size.w && h >= size.h ? fbUpdate(size.w, size.h) : fbRect(m.readUInt16BE(2), m.readUInt16BE(4), w, h)); } }
         else if (t === 4) { if (buf.length < 8) return; const m = take(8); keyEvents.push({ down: m[1], key: m.readUInt32BE(4) }); }
         else if (t === 5) { if (buf.length < 6) return; const m = take(6); pointerEvents.push({ mask: m[1], x: m.readUInt16BE(2), y: m.readUInt16BE(4) }); if (m[1] !== 0 && repaintDelay === 'silent') { shade = (shade + 0x20) & 0xff; } else if (m[1] !== 0 && repaintDelay !== null) { setTimeout(() => { shade = (shade + 0x20) & 0xff; if (!sock.destroyed) sock.write(fbUpdate(size.w, size.h)); }, repaintDelay); } }
         else if (t === 6) { if (buf.length < 8) return; const n = buf.readUInt32BE(4); if (buf.length < 8 + n) return; take(8 + n); }
@@ -104,6 +115,10 @@ try { crypto.createCipheriv('des-ede3-ecb', Buffer.alloc(24), null); } catch { h
 return {
   startServer, stopServer, resize, pointerEvents, keyEvents,
   repaintAfterClick(ms) { repaintDelay = ms; },
+  // What was copied on the target, sent to every client as a real server would.
+  sendClipboard(text) { const t = Buffer.from(text, 'latin1'); const h = Buffer.alloc(8); h[0] = 3; h.writeUInt32BE(t.length, 4); for (const s of sockets) s.write(Buffer.concat([h, t])); },
+  misbehave(how) { fault = how; },
+  greetLateFor(windowMs, lateMs) { greetLate = lateMs; greetLateUntil = Date.now() + windowMs; },
   freeze() { frozen = true; },
   unfreeze() { frozen = false; },
   get authOK() { return authOK; },

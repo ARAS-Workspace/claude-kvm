@@ -217,4 +217,27 @@ final class MCPSessionToolTests: MCPSessionTestCase {
         XCTAssertTrue(message.contains("display: 1280×800"), "the view is kept through an outage")
         XCTAssertTrue(message.contains("next attempt: under way"), "no delay is given while an attempt runs")
     }
+
+    func testANudgeTooLargeToScaleIsRefusedBeforeItIsScaled() {
+        ready()
+        for (dx, dy) in [(Int.max, 0), (0, Int.min + 1), (1281, 0)] {
+            let effects = call("vnc_command", ["action": "nudge", "dx": .int(dx), "dy": .int(dy)])
+            XCTAssertEqual(toService(effects).count, 0)
+            XCTAssertTrue(text(toClient(effects).first).contains("from -1280 to 1280"))
+        }
+    }
+
+    func testStatusSaysInWordsWhatHasNoCode() {
+        var status = connected
+        if case .object(var members) = status {
+            members["state"] = "reconnecting"
+            members["reason"] = "internal"
+            members["reason_detail"] = "The password of profile 'dev-vm' could not be used: the keychain is locked."
+            status = .object(members)
+        }
+        let request = toService(attach(after: call("status"), status: status)).first
+        let message = text(toClient(answer(request, status)).first)
+        XCTAssertTrue(message.contains("reason: The password of profile 'dev-vm' could not be used"))
+        XCTAssertFalse(message.contains("reason: internal"))
+    }
 }
