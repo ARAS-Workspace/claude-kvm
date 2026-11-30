@@ -1,0 +1,224 @@
+name: Claude KVM Daemon - End-to-End Agent
+
+# A real agent, Claude Code in its headless mode, plays chess on a real Mac through the daemon built from the
+# tagged commit, installed the way a user installs it.
+# Triggered by .github/scripts/e2e.sh agent, which tags a commit build-daemon passed on.
+on:
+  push:
+    tags: [ "e2e-agent-v*" ]
+
+permissions: {}
+
+# One Mac: the end-to-end workflows take their turn at it
+concurrency:
+  group: e2e-mac
+  cancel-in-progress: false
+
+env:
+  # The Claude Code release and the model the run is made with; both are part of what the run shows
+  CLAUDE_CODE_VERSION: "2.1.323"
+  AGENT_MODEL: "claude-opus-5-5"
+  AGENT_BUDGET_USD: "10"
+
+jobs:
+  agent:
+    name: Agent plays chess (xcode-27 → Mac over SSH)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Setup temp paths
+        run: |
+          echo "KEYCHAIN_PATH=$RUNNER_TEMP/signing.keychain-db" >> "$GITHUB_ENV"
+          echo "KEYCHAIN_PASSWORD=ci_ephemeral_${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
+          echo "P12_PATH=$RUNNER_TEMP/certificate.p12" >> "$GITHUB_ENV"
+          echo "E2E=$RUNNER_TEMP/e2e" >> "$GITHUB_ENV"
+          echo "DAEMON=$HOME/Library/Application Support/claude-kvm/bin/claude-kvm-daemon" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag against project.yml
+        run: |
+          tagged="${GITHUB_REF#refs/tags/e2e-agent-v}"
+          tree=$(grep -m1 -E '^ +MARKETING_VERSION:' project.yml | sed -E 's/^ +MARKETING_VERSION: *"?([^"]*)"? *$/\1/')
+          [ "$tagged" = "$tree" ] || { echo "::error::the tag says $tagged but project.yml says $tree"; exit 1; }
+          echo "claude-kvm-daemon $tree at ${GITHUB_SHA:0:7}"
+
+      - name: Verify LibVNCClientKit checksum
+        run: (cd Libraries/LibVNCClientKit && shasum -a 256 -c CHECKSUM.sha256)
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build Release (unsigned)
+        run: |
+          set -o pipefail
+          mkdir -p build/agent
+          xcodegen generate
+          xcodebuild build \
+            -project Claude-KVM-Daemon.xcodeproj \
+            -scheme claude-kvm-daemon \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build/release \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/release.log | xcpretty --color
+
+      # Signed as a release is: the installed service reads the password its own profile command stored in the
+      # keychain, and macOS lets it only when both are the same signed program.
+      - name: Import signing certificate
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo -n "$APPLE_CERTIFICATE_P12" | base64 --decode -o "$P12_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$P12_PATH" \
+            -k "$KEYCHAIN_PATH" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
+          security set-key-partition-list \
+            -S apple-tool:,apple: \
+            -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+      - name: Sign the binary (not notarized)
+        run: .github/scripts/sign.sh build/release/Build/Products/Release/claude-kvm-daemon "$KEYCHAIN_PATH"
+
+      # The key and the host key go to files only this user reads; neither is printed. The tunnel makes
+      # 127.0.0.1:5901 here the Screen Sharing port of the Mac, and stays until the job ends.
+      - name: Open the SSH tunnel to the Mac
+        env:
+          MAC_SSH_PRIVATE_KEY: ${{ secrets.MAC_SSH_PRIVATE_KEY }}
+          MAC_SSH_KNOWN_HOSTS: ${{ secrets.MAC_SSH_KNOWN_HOSTS }}
+          MAC_HOST: ${{ secrets.MAC_HOST }}
+          MAC_VNC_USERNAME: ${{ secrets.MAC_VNC_USERNAME }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$E2E"
+          printf '%s\n' "$MAC_SSH_PRIVATE_KEY" > "$E2E/key"
+          printf '%s\n' "$MAC_SSH_KNOWN_HOSTS" > "$E2E/known_hosts"
+          {
+            echo "Host mac"
+            echo "  HostName $MAC_HOST"
+            echo "  User $MAC_VNC_USERNAME"
+            echo "  IdentityFile $E2E/key"
+            echo "  IdentitiesOnly yes"
+            echo "  BatchMode yes"
+            echo "  StrictHostKeyChecking yes"
+            echo "  UserKnownHostsFile $E2E/known_hosts"
+            echo "  ControlPath $E2E/control"
+            echo "  ConnectTimeout 15"
+            echo "  ServerAliveInterval 15"
+            echo "  LogLevel ERROR"
+          } > "$E2E/ssh_config"
+          ssh -F "$E2E/ssh_config" -fN -M -o ExitOnForwardFailure=yes -L 127.0.0.1:5901:127.0.0.1:5900 mac
+          nc -z -G 5 127.0.0.1 5901
+          echo "tunnel up"
+
+      # No permission of macOS is needed for any of this: nothing is driven by script, a process is ended and a
+      # file removed.
+      - name: Clear the Mac's desktop
+        run: |
+          ssh -F "$E2E/ssh_config" mac 'killall Chess Terminal > /dev/null 2>&1; mkdir -p ~/claude-kvm-e2e; rm -f ~/claude-kvm-e2e/chess-game*; sw_vers -productVersion'
+
+      - name: Install the daemon as a user does
+        env:
+          MAC_VNC_USERNAME: ${{ secrets.MAC_VNC_USERNAME }}
+          MAC_VNC_PASSWORD: ${{ secrets.MAC_VNC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          build/release/Build/Products/Release/claude-kvm-daemon service install
+          printf '%s\n' "$MAC_VNC_PASSWORD" | "$DAEMON" profile add mac \
+            --host 127.0.0.1 --port 5901 --username "$MAC_VNC_USERNAME" --password-stdin
+          "$DAEMON" profile test mac
+          "$DAEMON" service status
+
+      - name: Install Claude Code
+        run: |
+          npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          claude --version
+
+      # The agent has the six tools of the daemon's MCP server and nothing else: no shell, no files, no web.
+      # What it reads off the Mac's screen can make it do nothing on this runner.
+      - name: The agent plays
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -o pipefail
+          node -e 'process.stdout.write(JSON.stringify({ mcpServers: { "claude-kvm": { command: process.env.DAEMON, args: ["mcp"], env: { CLAUDE_KVM_PROFILE: "mac" } } } }))' > "$E2E/mcp.json"
+          cd "$RUNNER_TEMP"
+          claude --print "$(cat "$GITHUB_WORKSPACE/Tests/Agent/chess.md")" \
+            --model "$AGENT_MODEL" \
+            --mcp-config "$E2E/mcp.json" --strict-mcp-config \
+            --tools "" --allowedTools "mcp__claude-kvm" --permission-mode dontAsk \
+            --output-format stream-json --verbose \
+            --max-budget-usd "$AGENT_BUDGET_USD" --no-session-persistence \
+            < /dev/null \
+            | node "$GITHUB_WORKSPACE/Tests/Agent/narrate.mjs" "$GITHUB_WORKSPACE/build/agent"
+
+      # Not the agent's word for it: the game it saved, read off the Mac.
+      - name: Read the saved game off the Mac
+        run: |
+          set -euo pipefail
+          ssh -F "$E2E/ssh_config" mac 'ls -l ~/claude-kvm-e2e/; cat ~/claude-kvm-e2e/chess-game* 2>/dev/null' | tee build/agent/saved-game.txt
+          moves=$(grep -a -o -E '(^|[[:space:]])[1-9][0-9]*\.[[:space:]]*[A-Za-z]' build/agent/saved-game.txt | wc -l | tr -d ' ')
+          echo "numbered moves in the saved game: $moves"
+          [ "$moves" -ge 3 ] || { echo "::error::the saved game holds $moves numbered move(s), expected at least 3"; exit 1; }
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Agent plays chess — claude-kvm-daemon at ${GITHUB_SHA:0:7}"
+            echo ""
+            if [ -f build/agent/steps.md ]; then cat build/agent/steps.md; else echo "The agent did not run."; fi
+            if [ -f build/agent/saved-game.txt ]; then
+              echo ""
+              echo "#### The saved game, read off the Mac"
+              echo '```'
+              cat build/agent/saved-game.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the service's log and uninstall it
+        if: always()
+        run: |
+          if [ -x "$DAEMON" ]; then
+            "$DAEMON" service log > build/agent/daemon.log 2>&1 || true
+            "$DAEMON" profile remove mac > /dev/null 2>&1 || true
+            "$DAEMON" service uninstall || true
+          fi
+
+      - name: Leave the Mac as it was, close the tunnel
+        if: always()
+        run: |
+          if [ -f "$E2E/ssh_config" ]; then
+            ssh -F "$E2E/ssh_config" mac 'killall Chess > /dev/null 2>&1; true' || true
+            ssh -F "$E2E/ssh_config" -O exit mac 2> /dev/null || true
+          fi
+          rm -rf "$E2E"
+          security delete-keychain "$KEYCHAIN_PATH" 2> /dev/null || true
+          rm -f "$P12_PATH"
+
+      - name: Keep what the run showed
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-agent-output
+          path: |
+            build/agent/
+            build/release.log
+          if-no-files-found: ignore
+          retention-days: 14
