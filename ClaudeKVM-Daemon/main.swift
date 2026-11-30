@@ -3,6 +3,9 @@ import ArgumentParser
 
 @main
 struct ClaudeKVMDaemon: AsyncParsableCommand {
+    /// Keep in sync with the `daemon-vX.Y.Z` release tag.
+    static let daemonVersion = "1.0.3"
+
     static let configuration = CommandConfiguration(
         commandName: "claude-kvm-daemon",
         abstract: "Native VNC client daemon for Claude KVM (Apple Silicon)",
@@ -150,7 +153,8 @@ struct ClaudeKVMDaemon: AsyncParsableCommand {
               stderr  Verbose logs (-v) and errors ([ERROR] prefix).
               exit 0  Clean shutdown.
               exit 1  Connection failure, or connection lost for good.
-            """
+            """,
+        version: daemonVersion
     )
 
     // MARK: - VNC Connection
