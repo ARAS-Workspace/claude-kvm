@@ -47,6 +47,9 @@ final class VNCBridge: @unchecked Sendable {
     private let messageQueue = DispatchQueue(label: "vnc.message-loop", qos: .userInteractive)
     /// Only touched on messageQueue (message loop).
     private var lastUpdateRequestNs: UInt64 = 0
+    /// Only touched on messageQueue. Tells a target that is silent because
+    /// nothing changes from one that has stopped answering.
+    private var liveness = LivenessMonitor(now: 0)
 
     // First full frame. A fresh framebuffer is zero-filled, and Apple's server
     // answers incremental requests with changed regions only — it also drops
@@ -389,6 +392,7 @@ final class VNCBridge: @unchecked Sendable {
 
     private func startMessageLoop() {
         isRunning.withLock { $0 = true }
+        messageQueue.sync { liveness = LivenessMonitor(now: ProcessInfo.processInfo.systemUptime) }
 
         messageLoopTask = Task { [weak self] in
             guard let self else { return }
@@ -396,64 +400,70 @@ final class VNCBridge: @unchecked Sendable {
             while !Task.isCancelled && self.isRunning.withLock({ $0 }) {
                 let shouldContinue = await withCheckedContinuation { continuation in
                     self.messageQueue.async {
-                        guard let client = self.client else {
-                            continuation.resume(returning: false)
-                            return
-                        }
-
-                        let result = WaitForMessage(client, self.config.messageLoopInterval)
-                        if result < 0 {
-                            continuation.resume(returning: false)
-                            return
-                        }
-
-                        if result > 0 {
-                            if HandleRFBServerMessage(client) == 0 {
-                                continuation.resume(returning: false)
-                                return
-                            }
-                        }
-
-                        // Pace incremental update requests to ~20/s. One per
-                        // iteration floods the server (~440/s measured) and
-                        // amplifies its response stream beyond what we drain;
-                        // screenshots read the local framebuffer, so ≤50ms
-                        // staleness is invisible to callers.
-                        let now = DispatchTime.now().uptimeNanoseconds
-
-                        // Ask for a full frame until one arrives. The server
-                        // may drop requests made right after the handshake, so
-                        // one request is not enough; the cap keeps a server that
-                        // never sends a whole frame from being asked forever.
-                        if !self.hasFullFrame.withLock({ $0 }),
-                           now &- self.lastFullRequestNs > Self.fullRequestIntervalNs {
-                            if self.fullRequestCount >= Self.maxFullRequests {
-                                self.log("No full frame after \(self.fullRequestCount) requests — giving up")
-                                self.hasFullFrame.withLock { $0 = true }
-                            } else {
-                                _ = SendFramebufferUpdateRequest(
-                                    client, 0, 0, client.pointee.width, client.pointee.height, 0
-                                )
-                                self.fullRequestCount += 1
-                                self.lastFullRequestNs = now
-                            }
-                        }
-
-                        if now &- self.lastUpdateRequestNs > 50_000_000 {
-                            _ = SendIncrementalFramebufferUpdateRequest(client)
-                            self.lastUpdateRequestNs = now
-                        }
-
-                        continuation.resume(returning: true)
+                        continuation.resume(returning: self.pump())
                     }
                 }
-
-                if !shouldContinue {
-                    break
-                }
+                if !shouldContinue { break }
             }
 
             self.handleDisconnection()
+        }
+    }
+
+    /// One turn of the message loop, on messageQueue: read what the target
+    /// sent, then ask for what is needed next. False when the connection is over.
+    private func pump() -> Bool {
+        guard let client else { return false }
+        let result = WaitForMessage(client, config.messageLoopInterval)
+        if result < 0 { return false }
+        if result > 0 {
+            guard HandleRFBServerMessage(client) != 0 else { return false }
+            liveness.heard(now: ProcessInfo.processInfo.systemUptime)
+        }
+        guard stillAnswering(client) else { return false }
+        requestUpdates(client)
+        return true
+    }
+
+    /// A paused or unreachable target keeps the socket open and says nothing.
+    /// One pixel, asked for whole, is a question every live server answers.
+    private func stillAnswering(_ client: UnsafeMutablePointer<rfbClient>) -> Bool {
+        switch liveness.check(now: ProcessInfo.processInfo.systemUptime) {
+        case .alive:
+            return true
+        case .probe:
+            _ = SendFramebufferUpdateRequest(client, 0, 0, 1, 1, 0)
+            return true
+        case .lost:
+            log("The target stopped answering")
+            return false
+        }
+    }
+
+    private func requestUpdates(_ client: UnsafeMutablePointer<rfbClient>) {
+        let now = DispatchTime.now().uptimeNanoseconds
+
+        // Ask for a full frame until one arrives. The server may drop requests
+        // made right after the handshake, so one request is not enough; the cap
+        // keeps a server that never sends a whole frame from being asked forever.
+        if !hasFullFrame.withLock({ $0 }), now &- lastFullRequestNs > Self.fullRequestIntervalNs {
+            if fullRequestCount >= Self.maxFullRequests {
+                log("No full frame after \(fullRequestCount) requests — giving up")
+                hasFullFrame.withLock { $0 = true }
+            } else {
+                _ = SendFramebufferUpdateRequest(client, 0, 0, client.pointee.width, client.pointee.height, 0)
+                fullRequestCount += 1
+                lastFullRequestNs = now
+            }
+        }
+
+        // Pace incremental update requests to ~20/s. One per iteration floods
+        // the server (~440/s measured) and amplifies its response stream beyond
+        // what we drain; screenshots read the local framebuffer, so ≤50ms
+        // staleness is invisible to callers.
+        if now &- lastUpdateRequestNs > 50_000_000 {
+            _ = SendIncrementalFramebufferUpdateRequest(client)
+            lastUpdateRequestNs = now
         }
     }
 

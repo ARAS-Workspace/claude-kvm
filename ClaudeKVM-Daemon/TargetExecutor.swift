@@ -65,7 +65,10 @@ final class TargetExecutor: @unchecked Sendable {
         // The first look after input does not trust the updates it was sent.
         if let lastInput, lastInput > lastRefresh {
             lastRefresh = ProcessInfo.processInfo.systemUptime
-            await bridge.refreshFullFrame(timeout: 2)
+            guard await bridge.refreshFullFrame(timeout: 3) else {
+                // Better no picture than the one from before the input.
+                throw ProtocolError(.timeout, "The target did not send its screen; it may have stopped answering.")
+            }
         }
         guard let frame = bridge.withFramebuffer({ Frame(pixels: Data($0), width: $1, height: $2) }) else {
             throw VNCError.notConnected

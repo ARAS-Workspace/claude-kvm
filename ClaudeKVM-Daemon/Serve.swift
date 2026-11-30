@@ -30,17 +30,26 @@ struct Serve: ParsableCommand {
     @Option(name: .long, help: "Profiles file of the foreground test mode.")
     var profiles: String?
 
-    // Not -v: the v1 root command owns that flag and would take it first.
-    @Flag(name: .long, help: "Log to stderr.")
+    @Flag(name: .long, help: "Log what the service does to stderr.")
     var log = false
+
+    @Flag(name: .long, help: "Also log every VNC handshake and state change. Implies --log.")
+    var trace = false
+
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter
+    }()
 
     func run() throws {
         let socketPath = socket ?? ProfileStore.defaultDirectory().appendingPathComponent("daemon.sock").path
         let profilesURL = profiles.map { URL(fileURLWithPath: $0) } ?? ProfileStore.defaultURL()
         let testMode = profiles != nil
-        let logging = log
+        let (logging, tracing) = (log || trace, trace)
         let log: (String) -> Void = { message in
-            if logging { FileHandle.standardError.write(Data("[serve] \(message)\n".utf8)) }
+            guard logging else { return }
+            FileHandle.standardError.write(Data("[serve \(Self.clock.string(from: Date()))] \(message)\n".utf8))
         }
 
         // Fail now, not on the first attach, when the profiles cannot be read.
@@ -57,7 +66,7 @@ struct Serve: ParsableCommand {
         let passwords = PasswordDirectory(
             directory: PasswordDirectory.beside(profiles: profilesURL), allowsPasswordFile: testMode
         )
-        let runner = ConnectionRunner(server: server, passwords: passwords, verbose: logging, log: log)
+        let runner = ConnectionRunner(server: server, passwords: passwords, verbose: tracing, log: log)
         server.onActions = { actions, service in runner.run(actions, service: service) }
         server.onJobs = { jobs in runner.execute(jobs) }
 
