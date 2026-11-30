@@ -116,6 +116,20 @@ final class MCPSessionToolTests: MCPSessionTestCase {
         XCTAssertTrue(text(reply).hasSuffix("Stopped: 1 action(s) not run."))
     }
 
+    func testWhatTheTargetDidInsteadIsPassedOn() {
+        ready()
+        let note: JSONValue = ["note": "typed: this target does not accept a pasted clipboard"]
+        let single = toService(call("vnc_command", ["action": "paste", "text": "merhaba"])).first
+        let reply = text(toClient(answer(single, note)).first)
+        XCTAssertEqual(reply, "OK (typed: this target does not accept a pasted clipboard)")
+        let actions: JSONValue = .array([["action": "paste", "text": "a"], ["action": "diff_check"]])
+        let queue = toService(call("action_queue", ["actions": actions])).first
+        let steps: JSONValue = .array([["result": note], ["result": ["changed": .bool(true)]]])
+        let lines = text(toClient(answer(queue, ["steps": steps])).first)
+        XCTAssertTrue(lines.hasPrefix("1. paste: OK (typed:"))
+        XCTAssertTrue(lines.hasSuffix("2. diff_check: changeDetected: true"))
+    }
+
     func testAQueueWithABadActionIsRefusedWholeAndNamesIt() {
         ready()
         let actions: JSONValue = .array([

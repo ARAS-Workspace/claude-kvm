@@ -9,6 +9,11 @@ final class TargetExecutor: @unchecked Sendable {
     private let input: InputController
     /// The frame `diff_check` compares against; shared by the target's sessions.
     private var baseline: Data?
+    private let settle = FrameSettle()
+    /// When input was last sent, on the system uptime clock.
+    private var lastInput: TimeInterval?
+    /// When the whole screen was last asked for again.
+    private var lastRefresh: TimeInterval = 0
 
     init(bridge: VNCBridge) {
         self.bridge = bridge
@@ -48,9 +53,20 @@ final class TargetExecutor: @unchecked Sendable {
 
     // MARK: - Screen
 
-    /// A copy of the framebuffer, taken once it holds a whole frame.
+    /// A copy of the framebuffer, taken once it holds a whole frame and, after
+    /// recent input, once the target has shown what that input did.
     private func frame() async throws -> Frame {
         await bridge.waitForFullFrame(timeout: 3)
+        while settle.shouldWait(
+            now: ProcessInfo.processInfo.systemUptime, lastInput: lastInput, lastUpdate: bridge.lastUpdateTime
+        ) {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        // The first look after input does not trust the updates it was sent.
+        if let lastInput, lastInput > lastRefresh {
+            lastRefresh = ProcessInfo.processInfo.systemUptime
+            await bridge.refreshFullFrame(timeout: 2)
+        }
         guard let frame = bridge.withFramebuffer({ Frame(pixels: Data($0), width: $1, height: $2) }) else {
             throw VNCError.notConnected
         }
@@ -102,6 +118,7 @@ final class TargetExecutor: @unchecked Sendable {
     // MARK: - Mouse
 
     private func mouse(_ method: ProtocolMethod, _ params: JSONValue) async throws -> JSONValue {
+        defer { lastInput = ProcessInfo.processInfo.systemUptime }
         let x = params["x"]?.intValue ?? 0
         let y = params["y"]?.intValue ?? 0
         switch method {
@@ -131,6 +148,7 @@ final class TargetExecutor: @unchecked Sendable {
     // MARK: - Keyboard
 
     private func keyboard(_ method: ProtocolMethod, _ params: JSONValue) async throws -> JSONValue {
+        defer { lastInput = ProcessInfo.processInfo.systemUptime }
         let text = params["text"]?.stringValue ?? ""
         switch method {
         case .keyTap:
@@ -145,7 +163,15 @@ final class TargetExecutor: @unchecked Sendable {
         case .keyType:
             try await type(text)
         default:
-            try await input.pasteText(text)
+            // Apple's server takes the handshake of a standard VNC client but
+            // not its clipboard: the text never arrives and the paste that
+            // follows inserts nothing. There the text is typed instead.
+            guard bridge.isMacOS else {
+                try await input.pasteText(text)
+                break
+            }
+            try await type(text)
+            return ["note": "typed: this target does not accept a pasted clipboard"]
         }
         return .object([:])
     }

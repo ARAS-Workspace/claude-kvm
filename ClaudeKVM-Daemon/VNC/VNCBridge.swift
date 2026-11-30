@@ -54,6 +54,11 @@ final class VNCBridge: @unchecked Sendable {
     // frame has arrived the framebuffer is mostly black, so the message loop
     // keeps asking for one and readers wait for it.
     private let hasFullFrame = OSAllocatedUnfairLock(initialState: false)
+    /// When the last framebuffer update finished, on the system uptime clock.
+    private let lastUpdate = OSAllocatedUnfairLock<TimeInterval?>(initialState: nil)
+
+    /// When the target last sent a finished update; nil before the first.
+    var lastUpdateTime: TimeInterval? { lastUpdate.withLock { $0 } }
     /// Only touched on messageQueue, or before the message loop starts.
     private var lastFullRequestNs: UInt64 = 0
     private var fullRequestCount = 0
@@ -253,6 +258,7 @@ final class VNCBridge: @unchecked Sendable {
     /// The update in progress is complete. It counts as a full frame when its
     /// rectangles add up to the whole framebuffer.
     func framebufferUpdateFinished(framebufferWidth: Int, framebufferHeight: Int) {
+        lastUpdate.withLock { $0 = ProcessInfo.processInfo.systemUptime }
         let area = updateArea
         updateArea = 0
         guard area >= framebufferWidth * framebufferHeight else { return }
@@ -262,6 +268,15 @@ final class VNCBridge: @unchecked Sendable {
             return !wasReady
         }
         if first { log("Full frame received (after \(fullRequestCount) request(s))") }
+    }
+
+    /// Asks the target for the whole screen again and waits for it. Apple's
+    /// server does not always announce what changed; a frame asked for whole
+    /// is the screen as it is now. False when none arrived in time.
+    @discardableResult
+    func refreshFullFrame(timeout: TimeInterval) async -> Bool {
+        messageQueue.sync { framebufferDidReset() }
+        return await waitForFullFrame(timeout: timeout)
     }
 
     /// Wait until the framebuffer holds a complete frame. Returns at once when

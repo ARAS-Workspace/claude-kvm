@@ -16,8 +16,7 @@ extension MCPSession {
     private mutating func content(of value: JSONValue, as rendering: Rendering, for client: JSONValue) -> String {
         switch rendering {
         case .plain:
-            let changed = value["changed"]?.boolValue.map { "changeDetected: \($0)" }
-            return Self.toolResult(id: client, [Self.text(changed ?? "OK")])
+            return Self.toolResult(id: client, [Self.text(Self.outcome(value))])
         case .screenshot:
             let size = "display: \(value["width"]?.intValue ?? 0)×\(value["height"]?.intValue ?? 0)"
             return Self.toolResult(id: client, [image(value), Self.text(size)])
@@ -39,6 +38,13 @@ extension MCPSession {
         case .settings(let changed):
             return settingsResult(value, changed: changed, for: client)
         }
+    }
+
+    /// What an action that returns no picture has to say for itself.
+    private static func outcome(_ value: JSONValue) -> String {
+        if let changed = value["changed"]?.boolValue { return "changeDetected: \(changed)" }
+        if let note = value["note"]?.stringValue { return "OK (\(note))" }
+        return "OK"
     }
 
     private func image(_ value: JSONValue) -> JSONValue {
@@ -72,10 +78,8 @@ extension MCPSession {
             if let error = step["error"] {
                 failed = true
                 lines.append("\(index + 1). \(name): Error: \(explain(ServiceError(error)))")
-            } else if let changed = step["result"]?["changed"]?.boolValue {
-                lines.append("\(index + 1). \(name): changeDetected: \(changed)")
             } else {
-                lines.append("\(index + 1). \(name): OK")
+                lines.append("\(index + 1). \(name): \(Self.outcome(step["result"] ?? .object([:])))")
             }
         }
         if steps.count < names.count { lines.append("Stopped: \(names.count - steps.count) action(s) not run.") }
