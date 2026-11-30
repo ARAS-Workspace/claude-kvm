@@ -4,6 +4,9 @@ import Foundation
 /// (the socket), as a pure state machine: lines from either side go in,
 /// what to write to either side comes out. Scaling lives here: the client
 /// works in a scaled view, the service in the target's own pixels.
+///
+/// It attaches as soon as the client is ready. When the service is not
+/// there it stays quiet, and the next tool call tries again and explains.
 public struct MCPSession {
     public enum Effect: Equatable, Sendable {
         case toClient(String)
@@ -76,8 +79,7 @@ public struct MCPSession {
             return [.toClient(Self.failure(id: message["id"] ?? .null, code: -32600, "Invalid Request"))]
         }
         guard let id = message["id"] else {
-            if method == "notifications/initialized" { clientInitialized = true }
-            return []
+            return method == "notifications/initialized" ? initialized() : []
         }
         let params = message["params"] ?? .object([:])
         switch method {
@@ -92,6 +94,16 @@ public struct MCPSession {
         default:
             return [.toClient(Self.failure(id: id, code: -32601, "Method not found: \(method)"))]
         }
+    }
+
+    /// The client is ready. The session attaches now rather than on the first
+    /// tool call: a reload reaches the target at once, the service sees the
+    /// session, and the tool list can name the display.
+    private mutating func initialized() -> [Effect] {
+        clientInitialized = true
+        guard link == .down else { return [] }
+        link = .connecting
+        return [.connect]
     }
 
     private func initialize(_ params: JSONValue) -> JSONValue {

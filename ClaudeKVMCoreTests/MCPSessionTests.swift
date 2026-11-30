@@ -23,13 +23,38 @@ final class MCPSessionTests: MCPSessionTestCase {
     }
 
     func testNotificationsAndUnknownMethods() {
-        XCTAssertEqual(client("notifications/initialized", id: nil), [])
+        XCTAssertEqual(client("notifications/cancelled", id: nil), [])
         XCTAssertEqual(toClient(client("resources/list")).first?["error"]?["code"], .int(-32601))
         XCTAssertEqual(toClient(session.client(line: "{nope")).first?["error"]?["code"], .int(-32700))
         XCTAssertEqual(toClient(call("task_complete")).first?["error"]?["code"], .int(-32602))
     }
 
     // MARK: - Reaching the service
+
+    func testTheSessionAttachesAsSoonAsTheClientIsReady() {
+        XCTAssertEqual(client("initialize", ["protocolVersion": "2025-06-18"]).count, 1)
+        let effects = attach(after: client("notifications/initialized", id: nil))
+        XCTAssertEqual(toClient(effects).first?["method"], "notifications/tools/list_changed")
+        XCTAssertEqual(toService(effects), [])
+        XCTAssertEqual(session.view?.scaled, DisplaySize(width: 1280, height: 800))
+        XCTAssertEqual(toService(call("status")).first?["method"], "status", "no second connect")
+        XCTAssertEqual(client("notifications/initialized", id: nil), [])
+    }
+
+    func testAnAbsentServiceAtStartupIsNotAnErrorUntilAToolIsCalled() {
+        XCTAssertEqual(client("notifications/initialized", id: nil), [.connect])
+        XCTAssertEqual(session.serviceUnavailable(), [])
+        XCTAssertEqual(call("status"), [.connect])
+        XCTAssertTrue(text(toClient(session.serviceUnavailable()).first).contains("claude-kvm-daemon serve"))
+    }
+
+    func testACallThatArrivesWhileTheStartupAttachRunsWaitsForIt() {
+        XCTAssertEqual(client("notifications/initialized", id: nil), [.connect])
+        XCTAssertEqual(call("status", id: 4), [])
+        let hello = toService(session.serviceConnected()).first
+        let attach = toService(answer(hello, [:])).first
+        XCTAssertEqual(toService(answer(attach, connected)).first?["method"], "status")
+    }
 
     func testTheFirstToolCallConnectsAndIsAnsweredAfterAttach() {
         let effects = attach(after: call("status", id: 7))

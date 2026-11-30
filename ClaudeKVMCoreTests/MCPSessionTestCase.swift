@@ -57,7 +57,6 @@ class MCPSessionTestCase: XCTestCase {
 
     /// Attached to a connected target, with nothing in flight.
     func ready() {
-        _ = client("notifications/initialized", id: nil)
-        _ = answer(toService(attach(after: call("status"))).first, connected)
+        attach(after: client("notifications/initialized", id: nil))
     }
 }
