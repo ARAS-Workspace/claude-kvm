@@ -2,6 +2,7 @@
 # Claude KVM — Publish (npm OIDC + MCP Registry)
 #
 # Manual trigger: version bump → npm publish (OIDC) → MCP registry update → commit & push.
+# The version is committed last. A run that stopped after npm is finished by running it again with the same bump.
 # Configure trusted publisher at: npmjs.com → Package Settings → Trusted Publishers
 
 name: Publish
@@ -65,11 +66,36 @@ jobs:
 
       # ── npm Publish (OIDC) ────────────────────────────────
 
+      # A version npm already has is not published again: a run that stopped after this step is finished by
+      # running the workflow once more with the same bump.
       - name: Publish to npm
-        run: npm publish --provenance --access public
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if npm view "claude-kvm@$VERSION" version > /dev/null 2>&1; then
+            echo "claude-kvm@$VERSION is already on npm; going on from there"
+          else
+            npm publish --provenance --access public
+          fi
 
       - name: Restore original README
         run: git checkout README.md
+
+      # npm takes a while to show a new version, and the MCP registry looks for it there
+      - name: Wait for npm to show the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for attempt in $(seq 1 30); do
+            if npm view "claude-kvm@$VERSION" version > /dev/null 2>&1; then
+              echo "claude-kvm@$VERSION is on npm"
+              exit 0
+            fi
+            echo "not yet (attempt $attempt of 30)"
+            sleep 10
+          done
+          echo "::error::npm does not show claude-kvm@$VERSION after five minutes"
+          exit 1
 
       # ── MCP Registry ───────────────────────────────────────
 
@@ -80,8 +106,15 @@ jobs:
       - name: Authenticate to MCP Registry
         run: ./mcp-publisher login github-oidc
 
+      # The registry reads npm through a cache of its own and may still not see the version
       - name: Publish to MCP Registry
-        run: ./mcp-publisher publish
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if ./mcp-publisher publish; then exit 0; fi
+            echo "attempt $attempt of 5 failed"
+            sleep 30
+          done
+          exit 1
 
       # ── Commit & Push ──────────────────────────────────────
 
