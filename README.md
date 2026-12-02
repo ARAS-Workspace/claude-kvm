@@ -4,6 +4,10 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="README.md">🇺🇸</a>&nbsp;&nbsp;<a href="README_TR.md">🇹🇷</a>
+</p>
+
 <h1 align="center">Claude KVM</h1>
 
 <p align="center"><em>Remote Access, Artificial Intelligence</em></p>
@@ -12,357 +16,228 @@
   <a href="https://www.claude-kvm.ai">claude-kvm.ai</a>
 </p>
 
-Claude KVM is an MCP tool that controls remote desktop environments over VNC. It consists of a thin JS proxy layer (MCP server) and a platform-native Swift VNC daemon running on your macOS system.
+Claude KVM is an MCP server that lets an agent see and operate a remote desktop over VNC: screenshots, mouse, keyboard and on-device text detection. It runs on macOS with Apple Silicon and connects to any VNC server, including macOS Screen Sharing.
 
-[![Claude KVM Demo](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/linux/demo-run-22261661594.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/README.md)
-[![Claude KVM Demo Mac](https://github.com/ARAS-Workspace/claude-kvm/raw/press-kit/assets/test/mac/demo-mac-run-22261487249.gif)](https://github.com/ARAS-Workspace/claude-kvm/blob/archive/test-e2e-mac/test/README.md)
+## How it is built
 
-> [!TIP]
-> **[Phantom-WG](https://www.phantom.tc) could be a great alternative for you.** Isolate your VNC server within your own network while enjoying self-hosted VPN performance with the extra privacy features you gain along the way.
+| Part | What it does |
+|---|---|
+| `claude-kvm-daemon serve` | The service. Holds one VNC connection per target and shares it between sessions. |
+| `claude-kvm-daemon mcp` | The MCP server of one session, on stdin and stdout. Talks to the service over a Unix socket only you can open. |
+| `claude-kvm` (this npm package) | A launcher: finds the daemon and runs `claude-kvm-daemon mcp`. It holds no connection and reads no credentials. |
 
-## Live Test Runs
+A target is a named **profile**. Sessions name the profile they use; host, username and password never appear in an MCP configuration.
 
-- [Integration Test](https://claude-kvm.ai/artifacts/22261661594)
-- [Mac Integration Test](https://claude-kvm.ai/artifacts/22261487249)
-- [Mac Calculator Test](https://claude-kvm.ai/artifacts/22261139721)
-- [Mac Scientific Calculator Test](https://claude-kvm.ai/artifacts/22261184519)
-- [Mac Safari Browsing Test](https://claude-kvm.ai/artifacts/22261430282)
-- [Mac Drag & Drop Test](https://claude-kvm.ai/artifacts/22277460796)
-- [Mac Chess Test](https://claude-kvm.ai/artifacts/22286270207)
-- [Mac Chess Direct Test](https://claude-kvm.ai/artifacts/22286704229)
-- [Mac Phantom-WG Install Test](https://claude-kvm.ai/artifacts/22315144741)
+## Install
 
-> [!NOTE]
-> Tests are conducted transparently on GitHub Actions — each step is visible in the CI environment. At the end of every test, whether the integration passes or fails, you'll find screenshots of each step the agent took during the session, along with an `.mp4` video recording that captures the entire session. By reviewing these recordings and screenshots, you can observe how the agent progressed through each stage, how long the task took, and what decisions were made based on the system prompt. You can use these examples as a reference when crafting your own system prompts or instructions for the MCP server in your own environment.
-
-> [!WARNING]
-> Artifacts attached to these runs may have expired due to GitHub's artifact retention policy. Persistent copies are prepared via the [Persist Artifacts](https://github.com/ARAS-Workspace/claude-kvm/actions/workflows/persist-artifacts.yml) workflow and can always be accessed by run ID from the [`artifacts/`](https://github.com/ARAS-Workspace/claude-kvm/tree/press-kit/artifacts) directory on the press-kit branch.
-
-## Architecture
-
-```mermaid
-graph TB
-    subgraph MCP["MCP Client (Claude)"]
-        AI["Claude"]
-    end
-
-    subgraph Proxy["claude-kvm · MCP Proxy (stdio)"]
-        direction TB
-        Server["MCP Server<br/><code>index.js</code>"]
-        Tools["Tool Definitions<br/><code>tools/index.js</code>"]
-        Server --> Tools
-    end
-
-    subgraph Daemon["claude-kvm-daemon · Native VNC Client (stdin/stdout)"]
-        direction TB
-        CMD["Command Handler<br/><i>PC Dispatch</i>"]
-        Scale["Display Scaling<br/><i>Scaled ↔ Native</i>"]
-
-        subgraph Screen["Screen"]
-            Capture["Frame Capture<br/><i>PNG · Crop · Diff</i>"]
-            OCR["OCR Detection<br/><i>Apple Vision</i>"]
-        end
-
-        subgraph InputGroup["Input"]
-            Mouse["Mouse<br/><i>Click · Drag · Move · Scroll</i>"]
-            KB["Keyboard<br/><i>Tap · Combo · Type · Paste</i>"]
-        end
-
-        VNC["VNC Bridge<br/><i>LibVNCClient 0.9.15</i>"]
-
-        CMD --> Scale
-        Scale --> Capture
-        Scale --> Mouse
-        Scale --> KB
-        Capture -.->|"framebuffer"| VNC
-        Mouse -->|"pointer events"| VNC
-        KB -->|"key events"| VNC
-    end
-
-    subgraph Target["Target Machine"]
-        VNC_Server["VNC Server<br/><i>:5900</i>"]
-        Desktop["Desktop Environment"]
-        VNC_Server --> Desktop
-    end
-
-    AI <-->|"stdio<br/>JSON-RPC"| Server
-    Server <-->|"stdin/stdout<br/>PC (NDJSON)"| CMD
-    VNC <-->|"RFB Protocol<br/>TCP :5900"| VNC_Server
-
-    classDef proxy fill:#1a1a2e,stroke:#16213e,color:#e5e5e5
-    classDef daemon fill:#0f3460,stroke:#533483,color:#e5e5e5
-    classDef target fill:#1a1a2e,stroke:#e94560,color:#e5e5e5
-
-    class Server,Tools proxy
-    class CMD,Scale,VNC,Capture,Mouse,KB daemon
-    class VNC_Server,Desktop target
-```
-
-### Layers
-
-| Layer          | Language                | Role                                                                 | Communication            |
-|----------------|-------------------------|----------------------------------------------------------------------|--------------------------|
-| **MCP Proxy**  | JavaScript (Node.js)    | Communicates with Claude over MCP protocol, manages daemon lifecycle | stdio JSON-RPC           |
-| **VNC Daemon** | Swift/C (Apple Silicon) | VNC connection, screen capture, mouse/keyboard input injection       | stdin/stdout PC (NDJSON) |
-
-### PC (Procedure Call) Protocol
-
-Communication between the proxy and daemon uses the PC protocol over NDJSON:
-
-```
-Request:      {"method":"<name>","params":{...},"id":<int|string>}
-Response:     {"result":{...},"id":<int|string>}
-Error:        {"error":{"code":<int>,"message":"..."},"id":<int|string>}
-Notification: {"method":"<name>","params":{...}}
-```
-
-### Coordinate Scaling
-
-The VNC server's native resolution is scaled down to fit within `--max-dimension` (default: 1280px). Claude works more consistently with scaled coordinates — the daemon handles the conversion in the background:
-
-```
-Native:  4220 x 2568  (VNC server framebuffer)
-Scaled:  1280 x 779   (what Claude sees and targets)
-
-mouse_click(640, 400) → VNC receives (2110, 1284)
-```
-
-### Screen Strategy
-
-Claude minimizes token cost with a progressive verification approach:
-
-```
-diff_check       →  changeDetected: true/false     ~5ms    (text only, no image)
-detect_elements  →  OCR text + bounding boxes      ~50ms   (text only, no image)
-cursor_crop      →  crop around cursor              ~50ms   (small image)
-screenshot       →  full screen capture             ~200ms  (full image)
-```
-
-`detect_elements` uses Apple Vision framework for on-device OCR. Returns text content with bounding box coordinates in scaled space — enables precise click targeting without consuming vision tokens.
-
----
-
-## Installation
-
-### Requirements
-
-- macOS (Apple Silicon / aarch64)
-- Node.js (LTS)
-
-### Daemon
+Requirements: macOS 15 or later on Apple Silicon. Node.js 18 or later only if you use the npm launcher.
 
 ```bash
-brew tap ARAS-Workspace/tap
-brew install claude-kvm-daemon
+brew install ARAS-Workspace/tap/claude-kvm-daemon
 ```
 
-> [!NOTE]
-> `claude-kvm-daemon` is compiled and code-signed via CI (GitHub Actions). The build output is packaged in two formats: a `.tar.gz` archive for Homebrew distribution and a `.dmg` disk image for notarization. The DMG is submitted to Apple servers for notarization within the same workflow — the process can be tracked from CI logs. The notarized DMG is available as a CI Artifact; the archived `.tar.gz` is also published as a release on the repository. Homebrew installation tracks this release.
->
-> - [Release](https://github.com/ARAS-Workspace/claude-kvm/releases/tag/daemon-v1.0.2) · [Source Code](https://github.com/ARAS-Workspace/claude-kvm/tree/daemon-tool)
-> - [LibVNC Build](https://github.com/ARAS-Workspace/claude-kvm/actions/runs/22122975416) · [LibVNC Branch](https://github.com/ARAS-Workspace/claude-kvm/tree/archive/libvnc-build)
-> - [Homebrew Tap](https://github.com/ARAS-Workspace/homebrew-tap)
+## Set up
 
-### MCP Configuration
+1. Create a profile. The password is asked for without echo and kept in your login keychain.
 
-Create a `.mcp.json` file in your project directory:
+   ```bash
+   claude-kvm-daemon profile add office-mac --host 192.168.1.20 --username me
+   ```
 
-```json
-{
-  "mcpServers": {
-    "claude-kvm": {
-      "command": "npx",
-      "args": ["-y", "claude-kvm"],
-      "env": {
-        "VNC_HOST": "192.168.1.100",
-        "VNC_PORT": "5900",
-        "VNC_USERNAME": "user",
-        "VNC_PASSWORD": "pass",
-        "CLAUDE_KVM_DAEMON_PATH": "/opt/homebrew/bin/claude-kvm-daemon",
-        "CLAUDE_KVM_DAEMON_PARAMETERS": "-v"
-      }
-    }
-  }
-}
-```
+2. Check it.
 
-> [!NOTE]
-> The tool is end-to-end tested via CI — Claude executes tasks over VNC while an independent vision model observes and verifies the results. See the [Integration Test](https://github.com/ARAS-Workspace/claude-kvm/blob/main/test/README.md) for live workflow runs, system prompts, and demo recordings.
+   ```bash
+   claude-kvm-daemon profile test office-mac
+   ```
 
-### Configuration
+3. Install the service, so that it starts when a session connects and exits when none is left.
 
-#### MCP Proxy (ENV)
+   ```bash
+   claude-kvm-daemon service install
+   ```
 
-| Parameter                      | Default             | Description                                        |
-|--------------------------------|---------------------|----------------------------------------------------|
-| `VNC_HOST`                     | `127.0.0.1`         | VNC server address                                 |
-| `VNC_PORT`                     | `5900`              | VNC port number                                    |
-| `VNC_USERNAME`                 |                     | Username (required for ARD)                        |
-| `VNC_PASSWORD`                 |                     | Password                                           |
-| `CLAUDE_KVM_DAEMON_PATH`       | `claude-kvm-daemon` | Daemon binary path (not needed if already in PATH) |
-| `CLAUDE_KVM_DAEMON_PARAMETERS` |                     | Additional CLI arguments for the daemon            |
+   The first time the service reaches a machine on your local network, macOS asks whether to allow it. Until you allow it, the connection is retried.
 
-#### Daemon Parameters (CLI)
+   To run the service in a terminal instead, skip this step and use `claude-kvm-daemon serve`.
 
-Additional arguments passed to the daemon via `CLAUDE_KVM_DAEMON_PARAMETERS`:
+4. Add the server to your MCP client, naming the profile.
 
-```
-"CLAUDE_KVM_DAEMON_PARAMETERS": "--max-dimension 800 -v"
-```
+   ```json
+   {
+     "mcpServers": {
+       "claude-kvm": {
+         "command": "npx",
+         "args": ["-y", "claude-kvm"],
+         "env": { "CLAUDE_KVM_PROFILE": "office-mac" }
+       }
+     }
+   }
+   ```
 
-| Parameter           | Default | Description                            |
-|---------------------|---------|----------------------------------------|
-| `--max-dimension`   | `1280`  | Maximum display scaling dimension (px) |
-| `--connect-timeout` |         | VNC connection timeout (seconds)       |
-| `--bits-per-sample` |         | Bits per pixel sample                  |
-| `--no-reconnect`    |         | Disable automatic reconnection         |
-| `-v, --verbose`     |         | Verbose logging (stderr)               |
-
-#### Runtime Configuration (PC)
-
-All timing and display parameters are configurable at runtime via the `configure` method. Use `get_timing` to inspect current values.
-
-Set timing:
-```json
-{"method":"configure","params":{"click_hold_ms":80,"key_hold_ms":50}}
-```
-```json
-{"result":{"detail":"OK — changed: click_hold_ms, key_hold_ms"}}
-```
-
-Change display scaling:
-```json
-{"method":"configure","params":{"max_dimension":960}}
-```
-```json
-{"result":{"detail":"OK — changed: max_dimension","scaledWidth":960,"scaledHeight":584}}
-```
-
-Reset to defaults:
-```json
-{"method":"configure","params":{"reset":true}}
-```
-```json
-{"result":{"detail":"OK — reset to defaults","timing":{"click_hold_ms":50,"combo_mod_ms":10,"cursor_crop_radius":150,"double_click_gap_ms":50,"drag_min_steps":10,"drag_pixels_per_step":20,"drag_position_ms":30,"drag_press_ms":50,"drag_settle_ms":30,"drag_step_ms":5,"hover_settle_ms":400,"key_hold_ms":30,"max_dimension":1280,"paste_settle_ms":30,"scroll_press_ms":10,"scroll_tick_ms":20,"type_inter_key_ms":20,"type_key_ms":20,"type_shift_ms":10},"scaledWidth":1280,"scaledHeight":779}}
-```
-
-Get current values:
-```json
-{"method":"get_timing"}
-```
-```json
-{"result":{"timing":{"click_hold_ms":80,"combo_mod_ms":10,"cursor_crop_radius":150,"double_click_gap_ms":50,"drag_min_steps":10,"drag_pixels_per_step":20,"drag_position_ms":30,"drag_press_ms":50,"drag_settle_ms":30,"drag_step_ms":5,"hover_settle_ms":400,"key_hold_ms":50,"max_dimension":1280,"paste_settle_ms":30,"scroll_press_ms":10,"scroll_tick_ms":20,"type_inter_key_ms":20,"type_key_ms":20,"type_shift_ms":10},"scaledWidth":1280,"scaledHeight":779}}
-```
-
-| Parameter              | Default | Description                |
-|------------------------|---------|----------------------------|
-| `max_dimension`        | `1280`  | Max screenshot dimension   |
-| `cursor_crop_radius`   | `150`   | Cursor crop radius (px)    |
-| `click_hold_ms`        | `50`    | Click hold duration        |
-| `double_click_gap_ms`  | `50`    | Double-click gap delay     |
-| `hover_settle_ms`      | `400`   | Hover settle wait          |
-| `drag_position_ms`     | `30`    | Pre-drag position wait     |
-| `drag_press_ms`        | `50`    | Drag press hold threshold  |
-| `drag_step_ms`         | `5`     | Between interpolation pts  |
-| `drag_settle_ms`       | `30`    | Settle before release      |
-| `drag_pixels_per_step` | `20`    | Point density per pixel    |
-| `drag_min_steps`       | `10`    | Min interpolation steps    |
-| `scroll_press_ms`      | `10`    | Scroll press-release gap   |
-| `scroll_tick_ms`       | `20`    | Inter-tick delay           |
-| `key_hold_ms`          | `30`    | Key hold duration          |
-| `combo_mod_ms`         | `10`    | Modifier settle delay      |
-| `type_key_ms`          | `20`    | Key hold during typing     |
-| `type_inter_key_ms`    | `20`    | Inter-character delay      |
-| `type_shift_ms`        | `10`    | Shift key settle           |
-| `paste_settle_ms`      | `30`    | Post-clipboard write wait  |
-
----
+   Without Node.js, name the daemon itself: `"command": "/opt/homebrew/bin/claude-kvm-daemon"`, `"args": ["mcp"]`.
 
 ## Tools
 
-All operations are performed through a single `vnc_command` tool:
+| Tool | Purpose |
+|---|---|
+| `vnc_command` | One action on the target. |
+| `action_queue` | Up to 20 actions in order; stops at the first that fails. It returns text only, so it takes every action except `screenshot`, `cursor_crop` and `detect_elements`. |
+| `status` | Connection state, display size, who controls the target. |
+| `reconnect` | Connect again now, for instance after a password was corrected. |
+| `take_control` | Take over mouse and keyboard from another session. |
+| `configure` | Show or change the screenshot size of this session and the input timing of the target. The timing is the target's, for every session on it, and changing it takes control like any input; `reset` restores the defaults. |
 
-### Screen
+Actions of `vnc_command`:
 
-| Action         | Parameters | Description                                |
-|----------------|------------|--------------------------------------------|
-| `screenshot`   |            | Full screen PNG capture                    |
-| `cursor_crop`  |            | Crop around cursor with crosshair overlay  |
-| `diff_check`   |            | Detect screen changes against baseline     |
-| `set_baseline` |            | Save current screen as diff reference      |
+| Kind | Actions |
+|---|---|
+| Screen | `screenshot`, `cursor_crop`, `diff_check`, `set_baseline`, `detect_elements` |
+| Mouse | `mouse_click`, `mouse_double_click`, `mouse_move`, `hover`, `nudge`, `mouse_drag`, `scroll` |
+| Keyboard | `key_tap`, `key_combo`, `key_type`, `paste` |
+| Other | `wait` |
 
-### Mouse
+When a session starts, the server also tells the agent how the tools go together: to look before and after acting, what to leave to you (a refused password, the Local Network permission, lock screens), and not to take control from another session unless you ask.
 
-| Action               | Parameters                 | Description                    |
-|----------------------|----------------------------|--------------------------------|
-| `mouse_click`        | `x, y, button?`            | Click (left\|right\|middle)    |
-| `mouse_double_click` | `x, y`                     | Double click                   |
-| `mouse_move`         | `x, y`                     | Move cursor                    |
-| `hover`              | `x, y`                     | Move + settle wait             |
-| `nudge`              | `dx, dy`                   | Relative cursor movement       |
-| `mouse_drag`         | `x, y, toX, toY`           | Drag from start to end         |
-| `scroll`             | `x, y, direction, amount?` | Scroll (up\|down\|left\|right) |
+Coordinates are in the session's scaled view of the display (longest side 1280 pixels unless changed). `detect_elements` reads text with Apple Vision on your Mac; no image leaves it. On a macOS target `paste` types the text, because Apple's VNC server does not accept a pasted clipboard. The daemon knows a target is macOS when it signs in with a username, as Screen Sharing does.
 
-### Keyboard
+## Several sessions, one target
 
-| Action      | Parameters        | Description                                                  |
-|-------------|-------------------|--------------------------------------------------------------|
-| `key_tap`   | `key`             | Single key press (enter\|escape\|tab\|space\|...)            |
-| `key_combo` | `key` or `keys`   | Modifier combo ("cmd+c" or ["cmd","shift","3"])              |
-| `key_type`  | `text`            | Type text character by character                             |
-| `paste`     | `text`            | Paste text via clipboard                                     |
+Sessions whose profiles name the same target, that is the same host, port and username, share one connection, whether they name one profile or several. All of them can look; one at a time sends input. The first to send input controls the target, loses control after 30 seconds without input, and `take_control` moves it at once or, during a running gesture, after at most ten seconds. What `diff_check` compares with, set by `set_baseline`, is the target's as well.
 
-### Detection
+A session that stops reading what the service sends it is dropped after five seconds, so that it cannot hold up the others.
 
-| Action            | Parameters | Description                                           |
-|-------------------|------------|-------------------------------------------------------|
-| `detect_elements` |            | OCR text detection with bounding boxes (Apple Vision) |
+## How it runs
 
-Returns text elements with bounding box coordinates in scaled space:
+Three things take part, and each is one command of the same program.
 
-```json
-{"method":"detect_elements"}
+**The service** (`serve`) is the only part that talks to a VNC server. It listens on a Unix socket in your home directory and holds one connection per target. It opens a connection when the first session asks for a profile, keeps it while any session uses it, and closes it 60 seconds after the last one left. A connection that drops is tried again at growing intervals, from one second up to thirty, for as long as a session is using the target; a target that stops answering is noticed in about thirteen seconds, and one that accepts the connection and says nothing, or stops in the middle of a message, is taken for lost when the profile's connect time is up. A refused password is not tried again until you correct it.
+
+There are two ways to have the service running, and they are equal: profiles, passwords and sessions work the same in both.
+
+| | Installed (`service install`) | In a terminal (`serve`) |
+|---|---|---|
+| Starts | By itself, when a session connects | When you run it |
+| Stops | By itself, ten seconds after nothing needs it | With Ctrl-C |
+| Needs a terminal | No | Yes, for as long as it runs |
+| Log | `service log` | The terminal, with `--log` |
+| Local Network permission | Asked once, for the daemon | Your terminal's own |
+
+**A session's MCP server** (`mcp`) is started by your MCP client, one per session, and speaks MCP on its standard input and output. It connects to the service's socket, names the profile from `CLAUDE_KVM_PROFILE`, and translates tool calls. It never talks to the network and holds no password. If the service is not there, it keeps looking for it and tells the agent how to start it.
+
+**Profiles** (`profile`) are yours and do not depend on the service: you can create, change and remove them whether the service is installed, running in a terminal, or not running at all. The service reads a profile when a session asks for it.
+
+## Commands
+
+Every command also explains itself with `--help`.
+
+### `profile`: the targets
+
+A profile is a name for a target and how to treat it. The name is 1 to 64 letters, digits, `.`, `_` or `-`, and does not start with `.` or `-`.
+
+```bash
+claude-kvm-daemon profile add <name> --host <host> [options]
+claude-kvm-daemon profile set <name> [options]
+claude-kvm-daemon profile list
+claude-kvm-daemon profile show <name>
+claude-kvm-daemon profile test <name>
+claude-kvm-daemon profile remove <name>
 ```
-```json
-{"result":{"detail":"13 elements","elements":[{"confidence":1,"h":9,"text":"Finder","w":32,"x":37,"y":6},{"confidence":1,"h":9,"text":"File","w":15,"x":84,"y":6},{"confidence":1,"h":9,"text":"Edit","w":19,"x":112,"y":6},{"confidence":1,"h":9,"text":"View","w":22,"x":143,"y":6},{"confidence":1,"h":11,"text":"Go","w":15,"x":179,"y":6},{"confidence":1,"h":9,"text":"Window","w":35,"x":207,"y":6},{"confidence":1,"h":11,"text":"Help","w":22,"x":255,"y":6},{"confidence":1,"h":11,"text":"8•","w":26,"x":1161,"y":6},{"confidence":1,"h":9,"text":"Fri Feb 20 22:19","w":80,"x":1189,"y":6},{"confidence":1,"h":9,"text":"Assets","w":32,"x":1202,"y":97},{"confidence":1,"h":9,"text":"Passwords.kdbx","w":74,"x":1181,"y":168},{"confidence":1,"h":93,"text":"PHANTOM","w":633,"x":322,"y":477},{"confidence":1,"h":32,"text":"YOUR SERVER, YOUR NETWORK, YOUR PRIVACY","w":629,"x":325,"y":568}],"scaledHeight":717,"scaledWidth":1280}}
+
+| Command | What it does |
+|---|---|
+| `add` | Creates the profile, then asks for the password without echo and stores it in your login keychain. |
+| `set` | Changes the fields given and leaves the rest. `--password` asks for a new password. |
+| `list` | Lists the profiles and their targets. |
+| `show` | Shows one profile. It says whether a password is stored, never the password. |
+| `test` | Connects once and reports the display size, or why it could not connect. |
+| `remove` | Removes the profile and its password. |
+
+| Option of `add` and `set` | Meaning | Default | Range |
+|---|---|---|---|
+| `--host` | Hostname or address of the VNC server | required for `add` | |
+| `--port` | Its port | 5900 | 1–65535 |
+| `--username` | Username, where the server asks for one (macOS does) | none | |
+| `--max-dimension` | Longest side of a screenshot, in pixels | 1280 | 320–8192 |
+| `--idle-timeout` | Seconds the connection stays open after its last session | 60 | 0–86400 |
+| `--connect-timeout` | Seconds one connection attempt may take | 10 | 1–120 |
+| `--control-idle` | Seconds a session keeps control without sending input | 30 | 5–3600 |
+| `--password-stdin` | Read the password from standard input, for scripts | | |
+| `--no-password` | The server asks for no password | | |
+
+A changed profile reaches a running service the next time a session connects. `--idle-timeout`, `--control-idle` and `--max-dimension` count from then on; `--connect-timeout` and a new password with the next attempt to connect. A new host, port or username names another target: sessions that connect from then on go there, and those already connected stay where they are. `--no-password` on `set` forgets the stored password.
+
+```bash
+claude-kvm-daemon profile add office-mac --host 192.168.1.20 --username me
+claude-kvm-daemon profile set office-mac --password
+claude-kvm-daemon profile set office-mac --max-dimension 1600 --control-idle 120
 ```
 
-### Configuration
+### `service`: the installed service
 
-| Action       | Parameters      | Description                          |
-|--------------|-----------------|--------------------------------------|
-| `configure`  | `{<params>}`    | Set timing/display params at runtime |
-| `configure`  | `{reset: true}` | Reset all params to defaults         |
-| `get_timing` |                 | Get current timing + display params  |
+```bash
+claude-kvm-daemon service install
+claude-kvm-daemon service status
+claude-kvm-daemon service log [--follow] [--lines <n>] [--clear]
+claude-kvm-daemon service print
+claude-kvm-daemon service uninstall
+```
 
-### Control
+| Command | What it does |
+|---|---|
+| `install` | Copies the program to `~/Library/Application Support/claude-kvm/bin/`, writes the launchd agent `~/Library/LaunchAgents/com.claude-kvm.daemon.plist` and loads it. Run it again after an update, so that the service runs the new version. |
+| `status` | Says whether the agent is installed, and whether the service is running or waiting for a session. |
+| `log` | Shows the last 50 lines of the service's log: each connection, failure, retry and refused password, with date and time. `--follow` keeps showing what is added until Ctrl-C; `--lines` sets how many lines; `--clear` empties the log, also while the service is running. |
+| `print` | Prints the agent's plist as `install` would write it. Changes nothing. |
+| `uninstall` | Stops the service and removes the agent, the copy and the socket. Profiles, passwords and the log stay; remove a profile and its password with `profile remove`. |
 
-| Action     | Parameters | Description                       |
-|------------|------------|-----------------------------------|
-| `wait`     | `ms?`      | Wait (default 500ms)              |
-| `health`   |            | Connection status + display info  |
-| `shutdown` |            | Graceful daemon shutdown          |
+`uninstall` removes the copy whichever program runs it. Run it from the program you installed with: run from the copy, it leaves you without that program if you have no other.
 
----
+The log never holds a password. The service keeps it from growing: when it starts, and every hour while it runs, a log larger than one megabyte is cut to its newest half megabyte. `service log --clear` empties it at once. For every VNC handshake, run the service in a terminal with `serve --trace` instead.
 
-## Authentication
+### `serve`: the service in a terminal
 
-Supported VNC authentication methods:
+```bash
+claude-kvm-daemon serve [--log] [--trace] [--socket <path>] [--idle-exit <seconds>]
+```
 
-- **VNC Auth** — password-based challenge-response (DES)
-- **ARD** — Apple Remote Desktop (Diffie-Hellman + AES-128-ECB)
+Runs the same service in the foreground until Ctrl-C. Use it instead of `service install` when you want to watch what happens or do not want anything installed.
 
-macOS is auto-detected via the ARD auth type 30 credential request. When detected, Meta keys are remapped to Super (Command key compatibility).
+| Option | Meaning |
+|---|---|
+| `--log` | Write what the service does to the terminal: connections, failures, retries. |
+| `--trace` | Also write every VNC handshake. Implies `--log`. |
+| `--socket` | Listen on another socket. Sessions must then be started with `mcp --socket` and the same path. |
+| `--idle-exit` | Exit after this many seconds without a session or a target. Without it the service stays. |
 
----
+While the service is installed, launchd holds the default socket and `serve` refuses to take it; uninstall the service first, or name another `--socket`. The other way round, `service install` refuses while a `serve` in a terminal is listening there. Nothing stops a second `serve` on a socket a first one holds: it takes the socket over, so run one.
 
-[![MCP Badge](https://lobehub.com/badge/mcp/aras-workspace-claude-kvm?style=flat)](https://lobehub.com/mcp/aras-workspace-claude-kvm)
+### `mcp`: the MCP server of a session
 
-> [!NOTE]
-> Running on a bare-metal Mac? See the [Mac M1 Preparation Tricks](https://gist.github.com/remrearas/a3f300635b02f2587a134882a51f7114) for VNC hardening, SSH tunneling, and session stability tips.
+```bash
+CLAUDE_KVM_PROFILE=<name> claude-kvm-daemon mcp [--socket <path>]
+```
 
----
+You do not run this yourself; your MCP client does, as the configuration in [Set up](#set-up) says. It needs `CLAUDE_KVM_PROFILE`; without it every tool call answers with how to name a profile. `--socket` names the service's socket when `serve` was given another one.
 
-*"Claude" is a trademark of Anthropic, PBC. This project is not affiliated with or endorsed by Anthropic.*
+The npm package `claude-kvm` only finds the daemon and runs this command. It looks, in order, at `CLAUDE_KVM_DAEMON_PATH`, the copy the installed service runs, `/opt/homebrew/bin`, and `PATH`. It stops with a message when the Mac is not Apple Silicon, when no daemon is found, or when the daemon it found is older than version 2. It passes no options on: for a service on another socket, name the daemon itself with `"args": ["mcp", "--socket", "<path>"]`.
 
-Copyright (c) 2026 Riza Emre ARAS — MIT License
+## Where things are
+
+| Path | Content |
+|---|---|
+| `~/Library/Application Support/claude-kvm/profiles.json` | Profiles, without passwords |
+| Login keychain, service `claude-kvm` | One password per profile, under the profile's name |
+| `~/Library/Application Support/claude-kvm/daemon.sock` | The service's socket, yours only |
+| `~/Library/Application Support/claude-kvm/bin/` | The copy of the program the installed service runs |
+| `~/Library/LaunchAgents/com.claude-kvm.daemon.plist` | The agent of the installed service |
+| `~/Library/Logs/claude-kvm/daemon.log` | Log of the installed service; read it with `service log` |
+
+A password is never given on a command line, in an environment variable or to the agent.
+
+## Coming from 2.x
+
+Version 2 read `VNC_HOST`, `VNC_PORT`, `VNC_USERNAME` and `VNC_PASSWORD` from the MCP configuration. Version 3 does not: create a profile, set `CLAUDE_KVM_PROFILE`, and remove those variables. A session that still carries them is told the exact `profile add` command. The 2.x line stays on the [`archive/v2.0.12`](https://github.com/ARAS-Workspace/claude-kvm/tree/archive/v2.0.12) branch and as `claude-kvm@2.0.12` on npm.
+
+## Licence
+
+This launcher is MIT licensed, see [LICENSE](LICENSE). It runs the daemon as a separate program and contains none of its code. The daemon is licensed under GPL-3.0-or-later; its source is on the [`daemon-tool`](https://github.com/ARAS-Workspace/claude-kvm/tree/daemon-tool) branch.
