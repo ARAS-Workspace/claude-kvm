@@ -26,7 +26,8 @@
   "files": [
     "index.js",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "README_TR.md"
   ],
   "type": "module",
   "engines": {
