@@ -40,9 +40,6 @@ jobs:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Install dependencies
-        run: npm ci
-
       # ── Version Bump ───────────────────────────────────────
 
       - name: Bump version
@@ -97,6 +94,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json package-lock.json server.json
-          git commit -m "bump v$VERSION"
+          git commit -m "Bump v$VERSION"
           git tag "v$VERSION"
           git push origin main --tags
